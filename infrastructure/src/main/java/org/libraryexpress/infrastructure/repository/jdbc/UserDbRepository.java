@@ -122,6 +122,21 @@ public class UserDbRepository implements UserRepository {
         }
     }
 
+    @Override
+    public boolean updatePassword(UUID identityId, PasswordHash password) {
+        String sql = "UPDATE identity SET password_hash = ? WHERE id = ?";
+
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, password.value());
+            statement.setObject(2, identityId);
+
+            return statement.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new RuntimeException("SQL error: update identity password failed: " + e.getMessage(), e);
+        }
+    }
+
     private void insertIdentity(Connection connection, Identity identity) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(INSERT_IDENTITY)) {
             statement.setObject(1, identity.getId());
