@@ -1,16 +1,16 @@
 package org.libraryexpress.domain.auth.entity;
 
-import org.libraryexpress.domain.auth.enums.SessionType;
-import org.libraryexpress.domain.core.exception.InvalidArgumentException;
+import static org.libraryexpress.domain.auth.enums.SessionType.AUTH;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
-
-import static org.libraryexpress.domain.auth.enums.SessionType.AUTH;
+import org.libraryexpress.domain.auth.enums.SessionType;
+import org.libraryexpress.domain.core.exception.InvalidArgumentException;
 
 public final class Session {
 
@@ -23,7 +23,8 @@ public final class Session {
     private final Instant expiresAt;
     private final Instant revokedAt;
 
-    private Session(UUID id, UUID identityId, SessionType type, Instant createdAt, Instant expiresAt, Instant revokedAt) {
+    private Session(
+            UUID id, UUID identityId, SessionType type, Instant createdAt, Instant expiresAt, Instant revokedAt) {
         this.id = id;
         this.identityId = identityId;
         this.type = type;
@@ -35,11 +36,13 @@ public final class Session {
     }
 
     public static Session create(UUID identityId, Clock clock) {
-        Instant expiresAt = Instant.now(clock).plus(AUTH_LIFETIME);
-        return new Session(UUID.randomUUID(), identityId, AUTH, Instant.now(clock), expiresAt, null);
+        Instant createdAt = Instant.now(clock);
+        Instant expiresAt = createdAt.plus(AUTH_LIFETIME);
+        return new Session(UUID.randomUUID(), identityId, AUTH, createdAt, expiresAt, null);
     }
 
-    public static Session restore(UUID id, UUID identityId, SessionType type, Instant createdAt, Instant expiresAt, Instant revokedAt) {
+    public static Session restore(
+            UUID id, UUID identityId, SessionType type, Instant createdAt, Instant expiresAt, Instant revokedAt) {
         return new Session(id, identityId, type, createdAt, expiresAt, revokedAt);
     }
 
@@ -51,6 +54,9 @@ public final class Session {
         if (type == null) errors.add("type cannot be null");
         if (createdAt == null) errors.add("createdAt cannot be null");
         if (expiresAt == null) errors.add("expiresAt cannot be null");
+        if (createdAt != null && expiresAt != null && !expiresAt.isAfter(createdAt)) {
+            errors.add("expiresAt must be after createdAt");
+        }
 
         if (!errors.isEmpty()) {
             throw new InvalidArgumentException(errors.toString());
@@ -83,5 +89,19 @@ public final class Session {
 
     public Instant getRevokedAt() {
         return revokedAt;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (!(other instanceof Session session)) {
+            return false;
+        }
+
+        return Objects.equals(id, session.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id);
     }
 }
