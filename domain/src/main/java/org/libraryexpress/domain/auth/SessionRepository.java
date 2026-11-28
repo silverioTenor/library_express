@@ -1,4 +1,7 @@
 package org.libraryexpress.domain.auth;
 
-public class SessionRepository {
+import org.libraryexpress.domain.auth.entity.Session;
+
+public interface SessionRepository {
+    void create(Session session);
 }
