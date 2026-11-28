@@ -1,0 +1,87 @@
+package org.libraryexpress.domain.auth.entity;
+
+import org.libraryexpress.domain.auth.enums.SessionType;
+import org.libraryexpress.domain.core.exception.InvalidArgumentException;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.libraryexpress.domain.auth.enums.SessionType.AUTH;
+
+public final class Session {
+
+    private static final Duration AUTH_LIFETIME = Duration.ofHours(12);
+
+    private final UUID id;
+    private final UUID identityId;
+    private final SessionType type;
+    private final Instant createdAt;
+    private final Instant expiresAt;
+    private final Instant revokedAt;
+
+    private Session(UUID id, UUID identityId, SessionType type, Instant createdAt, Instant expiresAt, Instant revokedAt) {
+        this.id = id;
+        this.identityId = identityId;
+        this.type = type;
+        this.createdAt = createdAt;
+        this.expiresAt = expiresAt;
+        this.revokedAt = revokedAt;
+
+        this.validate();
+    }
+
+    public static Session create(UUID identityId, Clock clock) {
+        Instant expiresAt = Instant.now(clock).plus(AUTH_LIFETIME);
+        return new Session(UUID.randomUUID(), identityId, AUTH, Instant.now(clock), expiresAt, null);
+    }
+
+    public static Session restore(UUID id, UUID identityId, SessionType type, Instant createdAt, Instant expiresAt, Instant revokedAt) {
+        return new Session(id, identityId, type, createdAt, expiresAt, revokedAt);
+    }
+
+    private void validate() {
+        List<String> errors = new ArrayList<>();
+
+        if (id == null) errors.add("id cannot be null");
+        if (identityId == null) errors.add("identityId cannot be null");
+        if (type == null) errors.add("type cannot be null");
+        if (createdAt == null) errors.add("createdAt cannot be null");
+        if (expiresAt == null) errors.add("expiresAt cannot be null");
+
+        if (!errors.isEmpty()) {
+            throw new InvalidArgumentException(errors.toString());
+        }
+    }
+
+    public boolean isActive(Clock clock) {
+        return revokedAt == null && Instant.now(clock).isBefore(expiresAt);
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getIdentityId() {
+        return identityId;
+    }
+
+    public SessionType getType() {
+        return type;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public Instant getRevokedAt() {
+        return revokedAt;
+    }
+}
