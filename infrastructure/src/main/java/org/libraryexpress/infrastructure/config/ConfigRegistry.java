@@ -3,6 +3,7 @@ package org.libraryexpress.infrastructure.config;
 import io.github.cdimascio.dotenv.Dotenv;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -95,13 +96,49 @@ public final class ConfigRegistry {
         return Integer.parseInt(resolve("argon2.parallelism", "1"));
     }
 
+    public static String getJwtIssuer() {
+        return resolve("jwt.issuer", "library-express");
+    }
+
+    public static String getJwtAccessAudience() {
+        return resolve("jwt.access-audience", "library-express-api");
+    }
+
+    public static String getJwtRefreshAudience() {
+        return resolve("jwt.refresh-audience", "library-express-auth");
+    }
+
+    public static long getJwtAccessTtlMinutes() {
+        return Long.parseLong(resolve("jwt.access-ttl-minutes", "60"));
+    }
+
+    public static long getJwtRefreshTtlMinutes() {
+        return Long.parseLong(resolve("jwt.refresh-ttl-minutes", "60"));
+    }
+
+    public static Optional<String> getJwtSecret() {
+        String value = RESOLVED_VALUES.computeIfAbsent("JWT_SECRET", ConfigRegistry::lookup);
+        return Optional.ofNullable(value);
+    }
+
     private static String resolve(String key, String defaultValue) {
         if (key == null || key.isBlank()) return defaultValue;
-
         return RESOLVED_VALUES.computeIfAbsent(key, ignored -> resolveUncached(key, defaultValue));
     }
 
     private static String resolveUncached(String key, String defaultValue) {
+        var result = lookup(key);
+        if (result != null) return result;
+
+        if (defaultValue == null || defaultValue.isBlank()) {
+            throw new IllegalStateException(
+                    String.format("Fatal Boot Error: Configuration key [%s] is mandatory but was not defined!", key));
+        }
+
+        return defaultValue;
+    }
+
+    private static String lookup(String key) {
         var result = isValid(System.getProperty(key));
         if (result.status) return result.value;
 
@@ -114,12 +151,7 @@ public final class ConfigRegistry {
         result = isValid(Sources.PROPERTIES.getProperty(key));
         if (result.status) return result.value;
 
-        if (defaultValue == null || defaultValue.isBlank()) {
-            throw new IllegalStateException(
-                    String.format("Fatal Boot Error: Configuration key [%s] is mandatory but was not defined!", key));
-        }
-
-        return defaultValue;
+        return null;
     }
 
     private static Result isValid(String value) {

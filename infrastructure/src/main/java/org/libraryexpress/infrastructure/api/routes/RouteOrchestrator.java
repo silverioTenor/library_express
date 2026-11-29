@@ -13,8 +13,9 @@ public final class RouteOrchestrator {
             CustomerRouteModule customerRouter,
             LoanRouteModule loanRouter,
             DocsRouteModule docsRouter,
-            RestrictRouteModule restrictRouter) {
-        this.modules = List.of(bookRouter, customerRouter, loanRouter, docsRouter, restrictRouter);
+            RestrictRouteModule restrictRouter,
+            AuthRouteModule authRouteModule) {
+        this.modules = List.of(bookRouter, customerRouter, loanRouter, docsRouter, restrictRouter, authRouteModule);
     }
 
     public void bindAll(Router router) {

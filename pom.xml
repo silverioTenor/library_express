@@ -45,6 +45,7 @@
         <spotless.version>3.10.4</spotless.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <aws.sdk.version>2.59.8</aws.sdk.version>
+        <nimbus-jose-jwt.version>10.11</nimbus-jose-jwt.version>
 
         <exec.skip>true</exec.skip>
     </properties>
@@ -204,6 +205,12 @@
                 <version>${aws.sdk.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>com.nimbusds</groupId>
+                <artifactId>nimbus-jose-jwt</artifactId>
+                <version>${nimbus-jose-jwt.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
