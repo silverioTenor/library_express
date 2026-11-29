@@ -2,6 +2,7 @@ package org.libraryexpress.infrastructure.config;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.libraryexpress.application.book.mapper.BookMapper;
 import org.libraryexpress.application.book.usecase.FindBook;
@@ -23,7 +24,9 @@ import org.libraryexpress.domain.auth.security.TokenVerifier;
 import org.libraryexpress.domain.book.gateway.BookMetadataGateway;
 import org.libraryexpress.domain.book.validator.BookAvailabilityValidator;
 import org.libraryexpress.domain.core.repository.TransactionManager;
+import org.libraryexpress.domain.identity.entity.Identity;
 import org.libraryexpress.domain.identity.security.PasswordHasher;
+import org.libraryexpress.domain.identity.valueobject.PasswordHash;
 import org.libraryexpress.domain.loan.validator.LoanEligibilityValidator;
 import org.libraryexpress.domain.loan.validator.LoanPeriodValidator;
 import org.libraryexpress.infrastructure.api.controller.*;
@@ -41,6 +44,7 @@ import org.libraryexpress.infrastructure.gateway.aws.SecretProvider;
 import org.libraryexpress.infrastructure.repository.jdbc.*;
 import org.libraryexpress.infrastructure.security.Argon2Settings;
 import org.libraryexpress.infrastructure.security.Argon2idPasswordHasher;
+import org.libraryexpress.infrastructure.security.BoundedPasswordHasher;
 import org.libraryexpress.infrastructure.security.jwt.*;
 
 public class AppContext {
@@ -218,13 +222,21 @@ public class AppContext {
         private final JwtKeySet jwtKeySet;
         private final TokenIssuer tokenIssuer;
         private final TokenVerifier tokenVerifier;
+        private final PasswordHash dummyPasswordHash;
 
         private Security() {
             Argon2Settings argon2Settings = new Argon2Settings(
                     ConfigRegistry.getArgon2MemoryKib(),
                     ConfigRegistry.getArgon2Iterations(),
                     ConfigRegistry.getArgon2Parallelism());
-            this.passwordHasher = new Argon2idPasswordHasher(argon2Settings);
+            var argon2idPasswordHasher = new Argon2idPasswordHasher(argon2Settings);
+            this.passwordHasher = new BoundedPasswordHasher(
+                    argon2idPasswordHasher,
+                    ConfigRegistry.getAuthHashMaxConcurrency(),
+                    Duration.ofMillis(ConfigRegistry.getAuthHashQueueTimeoutMs()));
+
+            this.dummyPasswordHash = Identity.createPasswordHash(
+                    passwordHasher, UUID.randomUUID().toString());
 
             this.secretProvider = (ConfigRegistry.getAppEnv().equals("prod"))
                     ? new AwsSecretsManager()

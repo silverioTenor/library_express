@@ -80,7 +80,17 @@ public class Identity {
     }
 
     private static PasswordHash restorePasswordHash(String strPasswordHash) {
-        return strPasswordHash == null ? null : PasswordHash.of(strPasswordHash);
+        return strPasswordHash != null ? PasswordHash.of(strPasswordHash) : null;
+    }
+
+    public static boolean verifyPassword(
+            PasswordHasher passwordHasher, PasswordHash storedPassword, String inputPassword) {
+        PlainPassword plainPassword = PlainPassword.of(inputPassword);
+        return passwordHasher.verify(plainPassword, storedPassword);
+    }
+
+    public boolean canAuthenticate() {
+        return status == IdentityStatus.ACTIVE && passwordHash != null;
     }
 
     public UUID getId() {

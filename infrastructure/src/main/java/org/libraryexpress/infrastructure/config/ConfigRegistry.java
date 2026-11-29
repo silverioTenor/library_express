@@ -116,6 +116,14 @@ public final class ConfigRegistry {
         return Long.parseLong(resolve("jwt.refresh-ttl-minutes", "60"));
     }
 
+    public static int getAuthHashMaxConcurrency() {
+        return Integer.parseInt(resolve("auth.hash.max-concurrency", "2"));
+    }
+
+    public static long getAuthHashQueueTimeoutMs() {
+        return Long.parseLong(resolve("auth.hash.queue-timeout-ms", "500"));
+    }
+
     public static Optional<String> getJwtSecret() {
         String value = RESOLVED_VALUES.computeIfAbsent("JWT_SECRET", ConfigRegistry::lookup);
         return Optional.ofNullable(value);

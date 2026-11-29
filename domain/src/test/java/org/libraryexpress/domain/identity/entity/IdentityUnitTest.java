@@ -6,9 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -148,5 +147,50 @@ class IdentityUnitTest {
 
         assertNotEquals(firstIdentity, secondIdentity);
         assertFalse(firstIdentity.equals(null));
+    }
+
+    @Test
+    @DisplayName("Should authenticate only an active identity with a password hash")
+    void shouldAuthenticate_whenActiveWithHash() {
+        Identity active = Identity.createActive("active@example.com", PasswordHash.of(VALID_HASH));
+        Identity pending = Identity.createPending("pending@example.com");
+        Identity blocked =
+                Identity.restore(UUID.randomUUID(), "blocked@example.com", VALID_HASH, IdentityStatus.BLOCKED, 5, null);
+
+        assertTrue(active.canAuthenticate());
+        assertFalse(pending.canAuthenticate());
+        assertFalse(blocked.canAuthenticate());
+    }
+
+    @Test
+    @DisplayName("Should normalize the typed password and delegate the verification")
+    void shouldVerifyPassword_whenPasswordIsNormalized() {
+        PasswordHasher passwordHasher = mock(PasswordHasher.class);
+        PasswordHash passwordHash = PasswordHash.of(VALID_HASH);
+        when(passwordHasher.verify(argThat(password -> password.value().equals("X".repeat(12))), eq(passwordHash)))
+                .thenReturn(true);
+
+        assertTrue(Identity.verifyPassword(passwordHasher, passwordHash, "Ｘ".repeat(12)));
+    }
+
+    @Test
+    @DisplayName("Should answer false when the hasher does not match the password")
+    void shouldReturnFalse_whenPasswordDoesNotMatch() {
+        PasswordHasher passwordHasher = mock(PasswordHasher.class);
+        PasswordHash passwordHash = PasswordHash.of(VALID_HASH);
+        when(passwordHasher.verify(any(), eq(passwordHash))).thenReturn(false);
+
+        assertFalse(Identity.verifyPassword(passwordHasher, passwordHash, "N0tCommon-LongPassword!2026"));
+    }
+
+    @Test
+    @DisplayName("Should reject a password outside the policy without touching the hasher")
+    void shouldThrow_whenPasswordViolatesPolicy() {
+        PasswordHasher passwordHasher = mock(PasswordHasher.class);
+
+        assertThrows(
+                InvalidArgumentException.class,
+                () -> Identity.verifyPassword(passwordHasher, PasswordHash.of(VALID_HASH), "short"));
+        verifyNoInteractions(passwordHasher);
     }
 }
