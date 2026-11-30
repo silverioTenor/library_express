@@ -1,4 +1,4 @@
-package org.libraryexpress.domain.auth;
+package org.libraryexpress.domain.auth.repository;
 
 import java.time.Instant;
 import java.util.UUID;

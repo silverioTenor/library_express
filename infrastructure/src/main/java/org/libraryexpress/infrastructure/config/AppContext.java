@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.libraryexpress.application.auth.usecase.Login;
 import org.libraryexpress.application.book.mapper.BookMapper;
 import org.libraryexpress.application.book.usecase.FindBook;
 import org.libraryexpress.application.book.usecase.RegisterBook;
@@ -84,7 +85,8 @@ public class AppContext {
                     new DocsRouteModule(documentation.openApiContractHandler, documentation.swaggerUiHandler);
             RestrictRouteModule restrictRouteModule =
                     new RestrictRouteModule(controllers.restrictController, guards.createSuperAdminGuard);
-            AuthRouteModule authRouteModule = new AuthRouteModule(controllers.jwksController);
+            AuthRouteModule authRouteModule =
+                    new AuthRouteModule(controllers.authController, controllers.jwksController);
             this.orchestrator = new RouteOrchestrator(
                     bookRouteModule,
                     customerRouteModule,
@@ -112,12 +114,14 @@ public class AppContext {
         private final CustomerDbRepository customerRepository;
         private final LoanDbRepository loanRepository;
         private final UserDbRepository userDbRepository;
+        private final SessionDbRepository sessionDbRepository;
 
         private Repositories(DataSource dataSource) {
             this.bookRepository = new BookDbRepository(dataSource);
             this.customerRepository = new CustomerDbRepository(dataSource);
             this.loanRepository = new LoanDbRepository(dataSource);
             this.userDbRepository = new UserDbRepository(dataSource);
+            this.sessionDbRepository = new SessionDbRepository(dataSource);
         }
     }
 
@@ -159,6 +163,7 @@ public class AppContext {
         private final LoanReturn loanReturn;
         private final CloseOverdueLoan closeOverdueLoan;
         private final CreateSuperAdmin createSuperAdmin;
+        private final Login login;
 
         private UseCases(
                 TransactionManager transactionManager,
@@ -192,6 +197,15 @@ public class AppContext {
 
             this.createSuperAdmin =
                     new CreateSuperAdmin(repositories.userDbRepository, security.passwordHasher, transactionManager);
+
+            this.login = new Login(
+                    repositories.userDbRepository,
+                    repositories.sessionDbRepository,
+                    security.passwordHasher,
+                    security.dummyPasswordHash,
+                    security.tokenIssuer,
+                    transactionManager,
+                    clock);
         }
     }
 
@@ -202,6 +216,7 @@ public class AppContext {
         private final LoanController loanController;
         private final RestrictController restrictController;
         private final JwksController jwksController;
+        private final AuthController authController;
 
         private Controllers(UseCases useCases, Security security) {
             this.bookController = new BookController(useCases.registerBook, useCases.findBook, useCases.searchBooks);
@@ -211,6 +226,7 @@ public class AppContext {
                     useCases.createLoan, useCases.searchLoans, useCases.loanReturn, useCases.closeOverdueLoan);
             this.restrictController = new RestrictController(useCases.createSuperAdmin);
             this.jwksController = new JwksController(security.jwtKeySet);
+            this.authController = new AuthController(useCases.login);
         }
     }
 

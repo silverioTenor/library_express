@@ -7,8 +7,8 @@ import java.sql.Types;
 import java.time.Instant;
 import java.util.UUID;
 import javax.sql.DataSource;
-import org.libraryexpress.domain.auth.SessionRepository;
 import org.libraryexpress.domain.auth.entity.Session;
+import org.libraryexpress.domain.auth.repository.SessionRepository;
 
 public class SessionDbRepository implements SessionRepository {
     private static final String INSERT_SESSION = """

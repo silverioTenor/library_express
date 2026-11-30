@@ -6,7 +6,7 @@ import org.libraryexpress.domain.user.enums.Role;
 
 public interface TokenIssuer {
 
-    String issueAccess(UUID userId, Role role, Session session);
+    IssuedToken issueAccess(UUID userId, Role role, Session session);
 
-    String issueRefresh(Session session);
+    IssuedToken issueRefresh(Session session);
 }

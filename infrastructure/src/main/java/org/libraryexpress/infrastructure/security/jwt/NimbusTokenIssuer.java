@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 import org.libraryexpress.domain.auth.entity.Session;
+import org.libraryexpress.domain.auth.security.IssuedToken;
 import org.libraryexpress.domain.auth.security.TokenIssuer;
 import org.libraryexpress.domain.user.enums.Role;
 
@@ -34,17 +35,22 @@ public final class NimbusTokenIssuer implements TokenIssuer {
     }
 
     @Override
-    public String issueAccess(UUID userId, Role role, Session session) {
-        JWTClaimsSet claims = baseClaims(TokenType.ACCESS, session)
+    public IssuedToken issueAccess(UUID userId, Role role, Session session) {
+        Instant now = clock.instant();
+        Instant expiresAt = expiryOf(TokenType.ACCESS, session, now);
+        JWTClaimsSet claims = baseClaims(TokenType.ACCESS, session, now, expiresAt)
                 .subject(userId.toString())
                 .claim("role", role.name())
                 .build();
-        return sign(TokenType.ACCESS, claims);
+        return new IssuedToken(sign(TokenType.ACCESS, claims), expiresAt);
     }
 
     @Override
-    public String issueRefresh(Session session) {
-        return sign(TokenType.REFRESH, baseClaims(TokenType.REFRESH, session).build());
+    public IssuedToken issueRefresh(Session session) {
+        Instant expiresAt = expiryOf(TokenType.REFRESH, session, clock.instant());
+        JWTClaimsSet claims = baseClaims(TokenType.REFRESH, session).build();
+
+        return new IssuedToken(sign(TokenType.REFRESH, claims), expiresAt);
     }
 
     private JWTClaimsSet.Builder baseClaims(TokenType type, Session session) {
@@ -55,6 +61,24 @@ public final class NimbusTokenIssuer implements TokenIssuer {
             throw new IllegalStateException("Cannot issue a token for a session that has already expired.");
         }
 
+        return new JWTClaimsSet.Builder()
+                .issuer(settings.issuer())
+                .audience(type.audience(settings))
+                .claim("sid", session.getId().toString())
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(expiresAt));
+    }
+
+    private Instant expiryOf(TokenType type, Session session, Instant now) {
+        Instant expiresAt = min(now.plus(type.ttl(settings)), session.getExpiresAt());
+
+        if (!expiresAt.isAfter(now)) {
+            throw new IllegalStateException("Cannot issue a token for a session that has already expired.");
+        }
+        return expiresAt;
+    }
+
+    private JWTClaimsSet.Builder baseClaims(TokenType type, Session session, Instant now, Instant expiresAt) {
         return new JWTClaimsSet.Builder()
                 .issuer(settings.issuer())
                 .audience(type.audience(settings))

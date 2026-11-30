@@ -45,7 +45,8 @@ class NimbusTokenVerifierUnitTest {
     @Test
     @DisplayName("Should verify an access token and expose its claims")
     void shouldReturnClaims_whenAccessTokenIsValid() {
-        AccessClaims claims = verifier.verifyAccess(issuer.issueAccess(userId, Role.SUPERVISOR, session));
+        AccessClaims claims = verifier.verifyAccess(
+                issuer.issueAccess(userId, Role.SUPERVISOR, session).value());
 
         assertEquals(userId, claims.userId());
         assertEquals(Role.SUPERVISOR, claims.role());
@@ -61,7 +62,7 @@ class NimbusTokenVerifierUnitTest {
     @Test
     @DisplayName("Should reject tokens of another type")
     void shouldReject_whenTokenTypeIsSwapped() {
-        String access = issuer.issueAccess(userId, Role.ADMIN, session);
+        String access = issuer.issueAccess(userId, Role.ADMIN, session).value();
         String refresh = issuer.issueRefresh(session);
 
         assertRejectedAsAccess(refresh);
@@ -71,7 +72,7 @@ class NimbusTokenVerifierUnitTest {
     @Test
     @DisplayName("Should reject a tampered payload")
     void shouldReject_whenPayloadIsTampered() {
-        String[] parts = issuer.issueAccess(userId, Role.ADMIN, session).split("\\.");
+        String[] parts = issuer.issueAccess(userId, Role.ADMIN, session).value().split("\\.");
         String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)
                 .replace("\"ADMIN\"", "\"SA\"");
         String forged = parts[0] + "."
@@ -84,8 +85,9 @@ class NimbusTokenVerifierUnitTest {
     @Test
     @DisplayName("Should reject a signature taken from another token")
     void shouldReject_whenSignatureBelongsToAnotherToken() {
-        String[] first = issuer.issueAccess(userId, Role.ADMIN, session).split("\\.");
+        String[] first = issuer.issueAccess(userId, Role.ADMIN, session).value().split("\\.");
         String[] second = issuer.issueAccess(UUID.randomUUID(), Role.ADMIN, sessionCreatedAt(NOW))
+                .value()
                 .split("\\.");
 
         assertRejectedAsAccess(first[0] + "." + first[1] + "." + second[2]);
@@ -145,7 +147,8 @@ class NimbusTokenVerifierUnitTest {
     void shouldAccept_whenSignedWithPreviousKey() {
         ECKey oldKey = newKey();
         String token = new NimbusTokenIssuer(JwtKeySet.of(oldKey, null), settings(), clockAt(NOW))
-                .issueAccess(userId, Role.ADMIN, session);
+                .issueAccess(userId, Role.ADMIN, session)
+                .value();
         NimbusTokenVerifier rotated = new NimbusTokenVerifier(JwtKeySet.of(newKey(), oldKey), settings(), clockAt(NOW));
 
         assertEquals(userId, rotated.verifyAccess(token).userId());
@@ -156,7 +159,8 @@ class NimbusTokenVerifierUnitTest {
     void shouldReject_whenPreviousKeyWasRemoved() {
         ECKey oldKey = newKey();
         String token = new NimbusTokenIssuer(JwtKeySet.of(oldKey, null), settings(), clockAt(NOW))
-                .issueAccess(userId, Role.ADMIN, session);
+                .issueAccess(userId, Role.ADMIN, session)
+                .value();
         NimbusTokenVerifier rotated = new NimbusTokenVerifier(JwtKeySet.of(newKey(), null), settings(), clockAt(NOW));
 
         assertThrows(InvalidCredentialsException.class, () -> rotated.verifyAccess(token));
@@ -165,7 +169,7 @@ class NimbusTokenVerifierUnitTest {
     @Test
     @DisplayName("Should reject a wrong issuer or audience")
     void shouldReject_whenIssuerOrAudienceDiffer() {
-        String token = issuer.issueAccess(userId, Role.ADMIN, session);
+        String token = issuer.issueAccess(userId, Role.ADMIN, session).value();
         var otherIssuer = new JwtSettings(
                 "other", "library-express-api", "library-express-auth", Duration.ofMinutes(60), Duration.ofMinutes(60));
         var otherAudience = new JwtSettings(
@@ -182,7 +186,7 @@ class NimbusTokenVerifierUnitTest {
     @Test
     @DisplayName("Should be valid until the instant before expiry and invalid from the expiry instant")
     void shouldHonorExpiryBoundary() {
-        String token = issuer.issueAccess(userId, Role.ADMIN, session);
+        String token = issuer.issueAccess(userId, Role.ADMIN, session).value();
         Instant expiry = NOW.plus(Duration.ofMinutes(60));
 
         assertEquals(

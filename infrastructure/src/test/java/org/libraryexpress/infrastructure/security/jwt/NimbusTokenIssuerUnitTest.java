@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.libraryexpress.domain.auth.entity.Session;
+import org.libraryexpress.domain.auth.security.IssuedToken;
 import org.libraryexpress.domain.user.enums.Role;
 import org.libraryexpress.infrastructure.UnitTest;
 
@@ -27,9 +28,9 @@ class NimbusTokenIssuerUnitTest {
     @Test
     @DisplayName("Should sign the access token with ES256, kid and at+jwt type")
     void shouldSetHeader_whenIssuingAccessToken() throws Exception {
-        String token = issuer.issueAccess(UUID.randomUUID(), Role.ADMIN, sessionCreatedAt(NOW));
+        IssuedToken token = issuer.issueAccess(UUID.randomUUID(), Role.ADMIN, sessionCreatedAt(NOW));
 
-        SignedJWT jwt = SignedJWT.parse(token);
+        SignedJWT jwt = SignedJWT.parse(token.value());
 
         assertEquals(JWSAlgorithm.ES256, jwt.getHeader().getAlgorithm());
         assertEquals(key.getKeyID(), jwt.getHeader().getKeyID());
@@ -43,7 +44,8 @@ class NimbusTokenIssuerUnitTest {
         UUID userId = UUID.randomUUID();
         Session session = sessionCreatedAt(NOW);
 
-        JWTClaimsSet claims = SignedJWT.parse(issuer.issueAccess(userId, Role.OPERATOR, session))
+        JWTClaimsSet claims = SignedJWT.parse(
+                        issuer.issueAccess(userId, Role.OPERATOR, session).value())
                 .getJWTClaimsSet();
 
         assertEquals(userId.toString(), claims.getSubject());
@@ -76,7 +78,8 @@ class NimbusTokenIssuerUnitTest {
         // Session created 11h40m ago => 20 minutes left.
         Session session = sessionCreatedAt(NOW.minus(Duration.ofHours(12)).plus(Duration.ofMinutes(20)));
 
-        JWTClaimsSet access = SignedJWT.parse(issuer.issueAccess(UUID.randomUUID(), Role.ADMIN, session))
+        JWTClaimsSet access = SignedJWT.parse(issuer.issueAccess(UUID.randomUUID(), Role.ADMIN, session)
+                        .value())
                 .getJWTClaimsSet();
         JWTClaimsSet refresh = SignedJWT.parse(issuer.issueRefresh(session)).getJWTClaimsSet();
 
