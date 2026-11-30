@@ -55,6 +55,10 @@ public interface AuthApiMapping {
                 description = "Invalid credentials",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(
+                responseCode = "422",
+                description = "Duplicate session violation",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(
                 responseCode = "503",
                 description = "Password verification is saturated; retry shortly",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

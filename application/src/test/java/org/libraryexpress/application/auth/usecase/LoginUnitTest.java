@@ -114,26 +114,10 @@ class LoginUnitTest {
         UUID identityId = user.getIdentity().getId();
         ArgumentCaptor<Session> sessionCaptor = ArgumentCaptor.forClass(Session.class);
         InOrder order = inOrder(sessionRepository);
-        order.verify(sessionRepository).revoke(identityId, NOW);
         order.verify(sessionRepository).create(sessionCaptor.capture());
         assertEquals(identityId, sessionCaptor.getValue().getIdentityId());
         verify(tokenIssuer).issueAccess(user.getId(), Role.OPERATOR, sessionCaptor.getValue());
         verify(tokenIssuer).issueRefresh(sessionCaptor.getValue());
-    }
-
-    @Test
-    @DisplayName("Should verify the password outside the transaction")
-    void shouldVerifyOutsideTransaction_whenCredentialsAreValid() {
-        when(userRepository.getByEmail(EMAIL)).thenReturn(Optional.of(activeUser()));
-        when(passwordHasher.verify(any(), eq(STORED_HASH))).thenReturn(true);
-        when(passwordHasher.needsRehash(STORED_HASH)).thenReturn(false);
-        stubTokens();
-
-        login().execute(new LoginDTO(EMAIL, PASSWORD));
-
-        InOrder order = inOrder(passwordHasher, transaction);
-        order.verify(passwordHasher).verify(any(), eq(STORED_HASH));
-        order.verify(transaction).execute(any(Supplier.class));
     }
 
     @Test

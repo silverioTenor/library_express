@@ -85,6 +85,37 @@ class AuthE2ETest extends E2EBaseConfig {
     }
 
     @Test
+    @Order(4)
+    @DisplayName("Should reject duplicate login when an active session already exists")
+    void shouldRejectLogin_whenActiveSessionAlreadyExists() {
+        String payload = """
+                {
+                    "email": "super.admin@test.com",
+                    "password": "N0tCommon-LongPassword!2026"
+                }
+                """;
+
+        given().contentType(ContentType.JSON)
+                .header("X-Trace-Id", "a2d91b3d-6f78-4ef3-b8d3-e273ae501114")
+                .body(payload)
+                .when()
+                .post("/auth/login")
+                .then()
+                .statusCode(200)
+                .body("accessToken", not(isEmptyOrNullString()))
+                .body("refreshToken", not(isEmptyOrNullString()));
+
+        given().contentType(ContentType.JSON)
+                .header("X-Trace-Id", "a2d91b3d-6f78-4ef3-b8d3-e273ae501114")
+                .body(payload)
+                .when()
+                .post("/auth/login")
+                .then()
+                .statusCode(422)
+                .body("message", is("An active session already exists for this user"));
+    }
+
+    @Test
     @Order(5)
     @DisplayName("Should reject login with generic credentials error when password is wrong")
     void shouldRejectLogin_whenPasswordIsWrong() {
@@ -99,7 +130,7 @@ class AuthE2ETest extends E2EBaseConfig {
                 .header("X-Trace-Id", "a2d91b3d-6f78-4ef3-b8d3-e273ae501115")
                 .body(payload)
                 .when()
-                .get("/auth/login")
+                .post("/auth/login")
                 .then()
                 .statusCode(401)
                 .body("message", is("Invalid credentials."));
@@ -120,7 +151,7 @@ class AuthE2ETest extends E2EBaseConfig {
                 .header("X-Trace-Id", "a2d91b3d-6f78-4ef3-b8d3-e273ae501116")
                 .body(payload)
                 .when()
-                .get("/auth/login")
+                .post("/auth/login")
                 .then()
                 .statusCode(401)
                 .body("message", is("Invalid credentials."));
@@ -140,7 +171,7 @@ class AuthE2ETest extends E2EBaseConfig {
                 .header("X-Trace-Id", "a2d91b3d-6f78-4ef3-b8d3-e273ae501117")
                 .body(payload)
                 .when()
-                .get("/auth/login")
+                .post("/auth/login")
                 .then()
                 .statusCode(400);
     }

@@ -104,22 +104,17 @@ public class Login {
         }
     }
 
-    /** Ends the previous session, opens the new one and signs its tokens, all in one transaction. */
     private AuthTokenDTO openSession(User user) {
         UUID identityId = user.getIdentity().getId();
         Session session = Session.create(identityId, clock);
 
-        return transaction.execute(() -> {
-            sessionRepository.revoke(identityId, clock.instant());
-            sessionRepository.create(session);
+        sessionRepository.create(session);
 
-            IssuedToken access = tokenIssuer.issueAccess(user.getId(), user.getRole(), session);
-            IssuedToken refresh = tokenIssuer.issueRefresh(session);
-            long expiresIn =
-                    Duration.between(clock.instant(), access.expiresAt()).toSeconds();
+        IssuedToken access = tokenIssuer.issueAccess(user.getId(), user.getRole(), session);
+        IssuedToken refresh = tokenIssuer.issueRefresh(session);
+        long expiresIn = Duration.between(clock.instant(), access.expiresAt()).toSeconds();
 
-            return AuthTokenDTO.bearer(access.value(), refresh.value(), expiresIn);
-        });
+        return AuthTokenDTO.bearer(access.value(), refresh.value(), expiresIn);
     }
 
     private void logRefusal(User user, boolean canAuthenticate) {

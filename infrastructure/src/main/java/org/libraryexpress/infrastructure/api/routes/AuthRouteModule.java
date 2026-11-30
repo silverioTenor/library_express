@@ -1,6 +1,7 @@
 package org.libraryexpress.infrastructure.api.routes;
 
 import static org.libraryexpress.infrastructure.api.enums.HttpVerb.GET;
+import static org.libraryexpress.infrastructure.api.enums.HttpVerb.POST;
 
 import org.libraryexpress.infrastructure.api.controller.AuthController;
 import org.libraryexpress.infrastructure.api.controller.JwksController;
@@ -18,7 +19,7 @@ public class AuthRouteModule implements HttpRouteModule {
 
     @Override
     public void register(Router router) {
-        router.register(GET, "/auth/login", authController::login);
+        router.register(POST, "/auth/login", authController::login);
         router.register(GET, "/.well-known/jwks.json", jwksController::publicKeys);
     }
 }

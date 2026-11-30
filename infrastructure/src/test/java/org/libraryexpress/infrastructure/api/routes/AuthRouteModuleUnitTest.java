@@ -1,6 +1,7 @@
 package org.libraryexpress.infrastructure.api.routes;
 
 import static org.libraryexpress.infrastructure.api.enums.HttpVerb.GET;
+import static org.libraryexpress.infrastructure.api.enums.HttpVerb.POST;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -35,7 +36,7 @@ class AuthRouteModuleUnitTest {
 
         new AuthRouteModule(mock(AuthController.class), mock(JwksController.class)).register(router);
 
-        verify(router).register(eq(GET), eq("/auth/login"), any(CustomHttpHandler.class));
+        verify(router).register(eq(POST), eq("/auth/login"), any(CustomHttpHandler.class));
         verify(router).register(eq(GET), eq("/.well-known/jwks.json"), any(CustomHttpHandler.class));
     }
 }
