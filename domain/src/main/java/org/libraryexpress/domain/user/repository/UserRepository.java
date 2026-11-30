@@ -2,6 +2,7 @@ package org.libraryexpress.domain.user.repository;
 
 import java.util.Optional;
 import java.util.UUID;
+import org.libraryexpress.domain.identity.valueobject.PasswordHash;
 import org.libraryexpress.domain.user.entity.User;
 import org.libraryexpress.domain.user.enums.Role;
 
@@ -18,4 +19,6 @@ public interface UserRepository {
     Optional<User> getByEmail(String email);
 
     boolean existsByRole(Role role);
+
+    boolean updatePassword(UUID identityId, PasswordHash password);
 }

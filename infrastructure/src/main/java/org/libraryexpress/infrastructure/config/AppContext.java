@@ -1,7 +1,10 @@
 package org.libraryexpress.infrastructure.config;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.util.UUID;
 import javax.sql.DataSource;
+import org.libraryexpress.application.auth.usecase.Login;
 import org.libraryexpress.application.book.mapper.BookMapper;
 import org.libraryexpress.application.book.usecase.FindBook;
 import org.libraryexpress.application.book.usecase.RegisterBook;
@@ -17,16 +20,17 @@ import org.libraryexpress.application.loan.usecase.CreateLoan;
 import org.libraryexpress.application.loan.usecase.LoanReturn;
 import org.libraryexpress.application.loan.usecase.SearchLoans;
 import org.libraryexpress.application.user.usecase.CreateSuperAdmin;
+import org.libraryexpress.domain.auth.security.TokenIssuer;
+import org.libraryexpress.domain.auth.security.TokenVerifier;
 import org.libraryexpress.domain.book.gateway.BookMetadataGateway;
 import org.libraryexpress.domain.book.validator.BookAvailabilityValidator;
 import org.libraryexpress.domain.core.repository.TransactionManager;
+import org.libraryexpress.domain.identity.entity.Identity;
 import org.libraryexpress.domain.identity.security.PasswordHasher;
+import org.libraryexpress.domain.identity.valueobject.PasswordHash;
 import org.libraryexpress.domain.loan.validator.LoanEligibilityValidator;
 import org.libraryexpress.domain.loan.validator.LoanPeriodValidator;
-import org.libraryexpress.infrastructure.api.controller.BookController;
-import org.libraryexpress.infrastructure.api.controller.CustomerController;
-import org.libraryexpress.infrastructure.api.controller.LoanController;
-import org.libraryexpress.infrastructure.api.controller.RestrictController;
+import org.libraryexpress.infrastructure.api.controller.*;
 import org.libraryexpress.infrastructure.api.guard.CreateSuperAdminGuard;
 import org.libraryexpress.infrastructure.api.routes.*;
 import org.libraryexpress.infrastructure.api.routing.openApi.OpenApiContractHandler;
@@ -41,8 +45,12 @@ import org.libraryexpress.infrastructure.gateway.aws.SecretProvider;
 import org.libraryexpress.infrastructure.repository.jdbc.*;
 import org.libraryexpress.infrastructure.security.Argon2Settings;
 import org.libraryexpress.infrastructure.security.Argon2idPasswordHasher;
+import org.libraryexpress.infrastructure.security.BoundedPasswordHasher;
+import org.libraryexpress.infrastructure.security.jwt.*;
 
 public class AppContext {
+
+    private static final Clock clock = Clock.systemUTC();
 
     private final Routes routes;
 
@@ -55,7 +63,7 @@ public class AppContext {
         Security security = new Security();
         Gateways gateways = new Gateways();
         UseCases useCases = new UseCases(database.transactionManager, repositories, validators, gateways, security);
-        Controllers controllers = new Controllers(useCases);
+        Controllers controllers = new Controllers(useCases, security);
         Documentation documentation = new Documentation();
         Guards guards = new Guards(controllers, repositories, security);
         this.routes = new Routes(guards, controllers, documentation);
@@ -77,8 +85,15 @@ public class AppContext {
                     new DocsRouteModule(documentation.openApiContractHandler, documentation.swaggerUiHandler);
             RestrictRouteModule restrictRouteModule =
                     new RestrictRouteModule(controllers.restrictController, guards.createSuperAdminGuard);
+            AuthRouteModule authRouteModule =
+                    new AuthRouteModule(controllers.authController, controllers.jwksController);
             this.orchestrator = new RouteOrchestrator(
-                    bookRouteModule, customerRouteModule, loanRouteModule, docsRouteModule, restrictRouteModule);
+                    bookRouteModule,
+                    customerRouteModule,
+                    loanRouteModule,
+                    docsRouteModule,
+                    restrictRouteModule,
+                    authRouteModule);
         }
     }
 
@@ -99,12 +114,14 @@ public class AppContext {
         private final CustomerDbRepository customerRepository;
         private final LoanDbRepository loanRepository;
         private final UserDbRepository userDbRepository;
+        private final SessionDbRepository sessionDbRepository;
 
         private Repositories(DataSource dataSource) {
             this.bookRepository = new BookDbRepository(dataSource);
             this.customerRepository = new CustomerDbRepository(dataSource);
             this.loanRepository = new LoanDbRepository(dataSource);
             this.userDbRepository = new UserDbRepository(dataSource);
+            this.sessionDbRepository = new SessionDbRepository(dataSource);
         }
     }
 
@@ -146,6 +163,7 @@ public class AppContext {
         private final LoanReturn loanReturn;
         private final CloseOverdueLoan closeOverdueLoan;
         private final CreateSuperAdmin createSuperAdmin;
+        private final Login login;
 
         private UseCases(
                 TransactionManager transactionManager,
@@ -164,7 +182,6 @@ public class AppContext {
             this.findBook = new FindBook(repositories.bookRepository, BookMapper.INSTANCE);
             this.searchBooks = new SearchBooks(repositories.bookRepository, BookMapper.INSTANCE);
 
-            Clock clock = Clock.systemDefaultZone();
             this.createLoan = new CreateLoan(
                     transactionManager,
                     repositories.loanRepository,
@@ -180,6 +197,15 @@ public class AppContext {
 
             this.createSuperAdmin =
                     new CreateSuperAdmin(repositories.userDbRepository, security.passwordHasher, transactionManager);
+
+            this.login = new Login(
+                    repositories.userDbRepository,
+                    repositories.sessionDbRepository,
+                    security.passwordHasher,
+                    security.dummyPasswordHash,
+                    security.tokenIssuer,
+                    transactionManager,
+                    clock);
         }
     }
 
@@ -189,14 +215,18 @@ public class AppContext {
         private final CustomerController customerController;
         private final LoanController loanController;
         private final RestrictController restrictController;
+        private final JwksController jwksController;
+        private final AuthController authController;
 
-        private Controllers(UseCases useCases) {
+        private Controllers(UseCases useCases, Security security) {
             this.bookController = new BookController(useCases.registerBook, useCases.findBook, useCases.searchBooks);
             this.customerController = new CustomerController(
                     useCases.createCustomer, useCases.updateCustomerEmail, useCases.searchCustomers);
             this.loanController = new LoanController(
                     useCases.createLoan, useCases.searchLoans, useCases.loanReturn, useCases.closeOverdueLoan);
             this.restrictController = new RestrictController(useCases.createSuperAdmin);
+            this.jwksController = new JwksController(security.jwtKeySet);
+            this.authController = new AuthController(useCases.login);
         }
     }
 
@@ -205,18 +235,40 @@ public class AppContext {
         private final PasswordHasher passwordHasher;
         private final SecretProvider secretProvider;
         private final String secretId;
+        private final JwtKeySet jwtKeySet;
+        private final TokenIssuer tokenIssuer;
+        private final TokenVerifier tokenVerifier;
+        private final PasswordHash dummyPasswordHash;
 
         private Security() {
             Argon2Settings argon2Settings = new Argon2Settings(
                     ConfigRegistry.getArgon2MemoryKib(),
                     ConfigRegistry.getArgon2Iterations(),
                     ConfigRegistry.getArgon2Parallelism());
-            this.passwordHasher = new Argon2idPasswordHasher(argon2Settings);
+            var argon2idPasswordHasher = new Argon2idPasswordHasher(argon2Settings);
+            this.passwordHasher = new BoundedPasswordHasher(
+                    argon2idPasswordHasher,
+                    ConfigRegistry.getAuthHashMaxConcurrency(),
+                    Duration.ofMillis(ConfigRegistry.getAuthHashQueueTimeoutMs()));
+
+            this.dummyPasswordHash = Identity.createPasswordHash(
+                    passwordHasher, UUID.randomUUID().toString());
 
             this.secretProvider = (ConfigRegistry.getAppEnv().equals("prod"))
                     ? new AwsSecretsManager()
                     : new ConfigSecretProvider(String::strip);
             this.secretId = ConfigRegistry.getAwsSecretId();
+
+            JwtSettings jwtSettings = new JwtSettings(
+                    ConfigRegistry.getJwtIssuer(),
+                    ConfigRegistry.getJwtAccessAudience(),
+                    ConfigRegistry.getJwtRefreshAudience(),
+                    Duration.ofMinutes(ConfigRegistry.getJwtAccessTtlMinutes()),
+                    Duration.ofMinutes(ConfigRegistry.getJwtRefreshTtlMinutes()));
+            this.jwtKeySet =
+                    JwtKeySetLoader.load(ConfigRegistry.getJwtSecret().orElse(null), ConfigRegistry.getAppEnv());
+            this.tokenIssuer = new NimbusTokenIssuer(jwtKeySet, jwtSettings, clock);
+            this.tokenVerifier = new NimbusTokenVerifier(jwtKeySet, jwtSettings, clock);
         }
     }
 
