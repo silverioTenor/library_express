@@ -63,7 +63,7 @@ class NimbusTokenIssuerUnitTest {
     void shouldSetClaims_whenIssuingRefreshToken() throws Exception {
         Session session = sessionCreatedAt(NOW);
 
-        SignedJWT jwt = SignedJWT.parse(issuer.issueRefresh(session));
+        SignedJWT jwt = SignedJWT.parse(issuer.issueRefresh(session).value());
 
         assertEquals("refresh+jwt", jwt.getHeader().getType().getType());
         assertEquals(session.getId().toString(), jwt.getJWTClaimsSet().getStringClaim("sid"));
@@ -81,7 +81,8 @@ class NimbusTokenIssuerUnitTest {
         JWTClaimsSet access = SignedJWT.parse(issuer.issueAccess(UUID.randomUUID(), Role.ADMIN, session)
                         .value())
                 .getJWTClaimsSet();
-        JWTClaimsSet refresh = SignedJWT.parse(issuer.issueRefresh(session)).getJWTClaimsSet();
+        JWTClaimsSet refresh =
+                SignedJWT.parse(issuer.issueRefresh(session).value()).getJWTClaimsSet();
 
         assertEquals(session.getExpiresAt(), access.getExpirationTime().toInstant());
         assertEquals(session.getExpiresAt(), refresh.getExpirationTime().toInstant());

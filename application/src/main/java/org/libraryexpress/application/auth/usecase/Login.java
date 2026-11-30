@@ -54,6 +54,7 @@ public class Login {
         Optional<User> foundUser = userRepository.getByEmail(loginDto.email());
 
         if (foundUser.isEmpty()) {
+            passwordMatches(dummyPasswordHash, loginDto.password());
             logRefusal(null, false);
             throw new InvalidCredentialsException();
         }

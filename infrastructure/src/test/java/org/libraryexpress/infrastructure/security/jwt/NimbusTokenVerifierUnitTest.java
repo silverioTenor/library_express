@@ -56,14 +56,16 @@ class NimbusTokenVerifierUnitTest {
     @Test
     @DisplayName("Should verify a refresh token and expose its session id")
     void shouldReturnSessionId_whenRefreshTokenIsValid() {
-        assertEquals(session.getId(), verifier.verifyRefresh(issuer.issueRefresh(session)));
+        assertEquals(
+                session.getId(),
+                verifier.verifyRefresh(issuer.issueRefresh(session).value()));
     }
 
     @Test
     @DisplayName("Should reject tokens of another type")
     void shouldReject_whenTokenTypeIsSwapped() {
         String access = issuer.issueAccess(userId, Role.ADMIN, session).value();
-        String refresh = issuer.issueRefresh(session);
+        String refresh = issuer.issueRefresh(session).value();
 
         assertRejectedAsAccess(refresh);
         assertThrows(InvalidCredentialsException.class, () -> verifier.verifyRefresh(access));
