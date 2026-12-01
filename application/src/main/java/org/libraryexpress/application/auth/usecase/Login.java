@@ -2,8 +2,11 @@ package org.libraryexpress.application.auth.usecase;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.libraryexpress.application.auth.RequestMetadata;
+import org.libraryexpress.application.auth.RequestMetadataContext;
 import org.libraryexpress.application.auth.dto.request.LoginDTO;
 import org.libraryexpress.application.auth.dto.response.AuthTokenDTO;
 import org.libraryexpress.domain.auth.entity.Session;
@@ -16,6 +19,7 @@ import org.libraryexpress.domain.core.logging.CustomLogger;
 import org.libraryexpress.domain.core.logging.CustomLoggerFactory;
 import org.libraryexpress.domain.core.repository.TransactionManager;
 import org.libraryexpress.domain.identity.entity.Identity;
+import org.libraryexpress.domain.identity.enums.IdentityStatus;
 import org.libraryexpress.domain.identity.security.PasswordHasher;
 import org.libraryexpress.domain.identity.valueobject.PasswordHash;
 import org.libraryexpress.domain.user.entity.User;
@@ -55,23 +59,30 @@ public class Login {
 
         if (foundUser.isEmpty()) {
             passwordMatches(dummyPasswordHash, loginDto.password());
-            logRefusal(null, false);
+            logRefusal(null, false, false);
             throw new InvalidCredentialsException();
         }
 
         boolean canAuthenticate = foundUser.get().getIdentity().canAuthenticate();
+        boolean isLocked = foundUser.get().getIdentity().isLockedAt(clock.instant());
 
         PasswordHash storedHash = canAuthenticate ? storedHashOf(foundUser.get()) : dummyPasswordHash;
 
         // Always verified, outside any transaction, so every refusal costs the same as a real attempt.
         boolean matches = passwordMatches(storedHash, loginDto.password());
 
-        if (!canAuthenticate || !matches) {
-            logRefusal(foundUser.orElse(null), canAuthenticate);
+        if (!canAuthenticate || isLocked || !matches) {
+            if (canAuthenticate && !isLocked && !matches) {
+                recordFailedLogin(foundUser.get(), clock.instant());
+            }
+            logRefusal(foundUser.orElse(null), canAuthenticate, isLocked);
             throw new InvalidCredentialsException();
         }
 
         User user = foundUser.get();
+        if (!userRepository.resetLoginFailures(user.getIdentity().getId())) {
+            throw new InvalidCredentialsException();
+        }
         upgradeHashIfOutdated(user.getIdentity().getId(), loginDto.password(), storedHash);
 
         AuthTokenDTO tokens = openSession(user);
@@ -117,18 +128,52 @@ public class Login {
         return AuthTokenDTO.bearer(access.value(), refresh.value(), expiresIn);
     }
 
-    private void logRefusal(User user, boolean canAuthenticate) {
+    private void logRefusal(User user, boolean canAuthenticate, boolean isLocked) {
+        RequestMetadata metadata = RequestMetadataContext.currentOrUnknown();
         if (user == null) {
-            LOG.warn("Login refused: unknown account.");
+            LOG.warn(
+                    "Login refused: unknown account. trace_id={} client_ip={}",
+                    metadata.traceId(),
+                    metadata.clientIp());
         } else if (!canAuthenticate) {
             LOG.warn(
-                    "Login refused: identity {} cannot authenticate (status {}).",
+                    "Login refused: identity {} cannot authenticate (status {}). trace_id={} client_ip={}",
                     user.getIdentity().getId(),
-                    user.getIdentity().getStatus());
+                    user.getIdentity().getStatus(),
+                    metadata.traceId(),
+                    metadata.clientIp());
+        } else if (isLocked) {
+            LOG.warn(
+                    "Login refused: identity {} is locked. trace_id={} client_ip={}",
+                    user.getIdentity().getId(),
+                    metadata.traceId(),
+                    metadata.clientIp());
         } else {
             LOG.warn(
-                    "Login refused: wrong password for identity {}.",
-                    user.getIdentity().getId());
+                    "Login refused: wrong password for identity {}. trace_id={} client_ip={}",
+                    user.getIdentity().getId(),
+                    metadata.traceId(),
+                    metadata.clientIp());
         }
+    }
+
+    private void recordFailedLogin(User user, Instant now) {
+        RequestMetadata metadata = RequestMetadataContext.currentOrUnknown();
+        userRepository.recordFailedLogin(user.getIdentity().getId(), now).ifPresent(result -> {
+            if (result.status() == IdentityStatus.BLOCKED) {
+                LOG.warn(
+                        "Identity {} was blocked after repeated failed logins. trace_id={} client_ip={}",
+                        user.getIdentity().getId(),
+                        metadata.traceId(),
+                        metadata.clientIp());
+            } else if (result.lockedUntil() != null) {
+                LOG.warn(
+                        "Identity {} was locked until {} after repeated failed logins. trace_id={} client_ip={}",
+                        user.getIdentity().getId(),
+                        result.lockedUntil(),
+                        metadata.traceId(),
+                        metadata.clientIp());
+            }
+        });
     }
 }

@@ -18,8 +18,8 @@ public final class DocsRouteModule implements HttpRouteModule {
 
     @Override
     public void register(Router router) {
-        router.register(GET, "/openapi.json", contractHandler);
-        router.register(GET, "/docs", swaggerUiHandler);
-        router.register(GET, "/docs/{file}", swaggerUiHandler);
+        router.registerPublic(GET, "/openapi.json", contractHandler);
+        router.registerPublic(GET, "/docs", swaggerUiHandler);
+        router.registerPublic(GET, "/docs/{file}", swaggerUiHandler);
     }
 }

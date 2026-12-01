@@ -1,6 +1,7 @@
 package org.libraryexpress.infrastructure.api.routing;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
 import com.sun.net.httpserver.Headers;
@@ -20,6 +21,27 @@ import org.libraryexpress.infrastructure.api.enums.HttpVerb;
 class RouterTest {
 
     @Test
+    @DisplayName("Should require routes to explicitly declare guards or public access")
+    void shouldRequireSecurityDeclaration_whenRegisteringAnUnguardedRoute() {
+        Router router = new Router();
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> router.register(HttpVerb.GET, "/unprotected", (request, response) -> {}));
+    }
+
+    @Test
+    @DisplayName("Should report a complete security policy when every route is public or guarded")
+    void shouldReportCompleteSecurityPolicy_whenRoutesAreExplicitlyDeclared() {
+        Router router = new Router();
+
+        router.registerPublic(HttpVerb.GET, "/public", (request, response) -> {});
+        router.register(HttpVerb.GET, "/private", (request, response) -> {}, request -> {});
+
+        assertTrue(router.hasCompleteSecurityPolicy());
+    }
+
+    @Test
     @DisplayName("Should successfully dispatch a request to the correct static route handler")
     void shouldInvokeCorrectHandler_whenStaticRouteMatches() throws Exception {
         // Arrange
@@ -27,7 +49,7 @@ class RouterTest {
         AtomicBoolean handlerWasInvoked = new AtomicBoolean(false);
 
         // Registering a clean lambda static test route
-        router.register(HttpVerb.GET, "/books", (req, res) -> handlerWasInvoked.set(true));
+        router.registerPublic(HttpVerb.GET, "/books", (req, res) -> handlerWasInvoked.set(true));
 
         HttpExchange exchange = mock(HttpExchange.class);
         when(exchange.getRequestHeaders()).thenReturn(new Headers());
@@ -55,7 +77,7 @@ class RouterTest {
         AtomicBoolean handlerWasInvoked = new AtomicBoolean(false);
 
         // Registering a dynamic path matching pattern syntax framework
-        router.register(HttpVerb.GET, "/books/{isbn}", (req, res) -> {
+        router.registerPublic(HttpVerb.GET, "/books/{isbn}", (req, res) -> {
             handlerWasInvoked.set(true);
             // Verification hook: Check if the inner path extraction matching behaves precisely
             assertEquals(
@@ -87,7 +109,7 @@ class RouterTest {
     void shouldReturn404_whenNoRouteMatchesIncomingContext() throws Exception {
         // Arrange
         Router router = new Router();
-        router.register(HttpVerb.POST, "/books", (req, res) -> {});
+        router.registerPublic(HttpVerb.POST, "/books", (req, res) -> {});
 
         HttpExchange exchange = mock(HttpExchange.class);
         // Simulating an unmatched path routing scenario (GET request to a route that only expects POST)

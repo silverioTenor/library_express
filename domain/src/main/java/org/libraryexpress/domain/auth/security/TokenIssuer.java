@@ -9,4 +9,6 @@ public interface TokenIssuer {
     IssuedToken issueAccess(UUID userId, Role role, Session session);
 
     IssuedToken issueRefresh(Session session);
+
+    IssuedToken issueActivation(Session session);
 }

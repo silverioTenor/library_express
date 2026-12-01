@@ -24,13 +24,14 @@ PO/Scrum Master: Claude · Dev: Silvério
 | E8 | Structured Logging Foundation (SLF4J + Logback, system-wide) | ✅ Done (Sprint 7) — resolves TD07 |
 | E9 | REST API + Documentation (Swagger/OpenAPI) | ✅ Done (Sprint 8) |
 | E10 | CD — Go Live (Marco 2, on AWS) | ✅ Done (Sprint 9) |
-| E11 | Log Evolution & Full Observability (Prometheus/Grafana) | ⏳ Backlog (post Go-Live — scope note captured, not refined) |
-| E12 | Overdue Enforcement Evolution — Job, Loan Restriction & Settlement | ⏳ Backlog (post Go-Live — scope note captured, not refined) |
-| E13 | Notifications (loan created / completed / overdue) | ⏳ Backlog (post Go-Live, title only) |
+| E11 | Log Evolution & Full Observability (Prometheus/Grafana) | ⏭️ Moved to v2 |
+| E12 | Overdue Enforcement Evolution — Job, Loan Restriction & Settlement | ⏭️ Moved to v2 |
+| E13 | Notifications (loan created / completed / overdue) | ⏭️ Moved to v2 |
 | E14 | Edge Security — Cloudflare (DNS, TLS, origin lock, WAF, rate limiting) | ✅ Done (Sprint 10) — ADR 0010 |
 | E15 | Domain & API Refinement (flow corrections, auditing fields, book metadata lookup, factory pattern) | ✅ Done (Sprint 11) — ADR 0011 |
-| E16 | Authentication & RBAC (JWT ES256, refresh/logout, brute-force protection) | 🔵 Refined, ready for execution (Sprint 12) |
-| E17 | Multi-tenancy (tenant isolation, tenant management) | 🔵 Refined, ready for execution (Sprint 13, after E16) |
+| E16 | Authentication & RBAC (JWT ES256, refresh/logout, brute-force protection) | ✅ Done (Sprint 12) — ADR 0012 |
+| E17 | Multi-tenancy (tenant isolation, tenant management) | ⏭️ Moved to v2 |
+| E18 | Additional post-v1 product scope | ⏭️ Moved to v2 |
 
 ### Renumbering note (historical — first revision)
 
@@ -61,7 +62,7 @@ After Marco 2, the public API was identified as having no authentication and no 
 - **E14 (Edge Security)** is pure infrastructure and runs first: it is small, it protects the already-public API immediately, and the client-IP trust required by E16's brute-force protection depends on its origin lock.
 - **E15 (Domain & API Refinement)** runs before E16/E17 on purpose: E17 migrates every business table, and E16 applies permissions per route. Auditing columns, `closed_at`, the unified listing routes, and the stable response contract must exist *before* those two epics so the same tables and routes are not touched twice.
 - **E16 (Authentication & RBAC)** precedes **E17 (Multi-tenancy)** because the `tenant_id` travels as a JWT claim.
-- **Safeguard between E16 and E17:** only the superAdmin can create admins, and **no admin for an external person is created until E17 closes** — otherwise there would be authentication without data isolation.
+- **Safeguard for v1:** only the super administrator can create administrators, and **no admin for an external person is created until E17 closes in v2** — otherwise there would be authentication without data isolation.
 
 Rationale is recorded in the ADRs listed in section 5 (ADR 0010 for E14; the others as each epic closes).
 
@@ -75,7 +76,7 @@ E15 closed with scope beyond the original refinement, decided with the Dev durin
 - **`updated_at` by database trigger**, reversing the explicit-SQL decision — recorded as ADR 0006, Amendment 3.
 - **Creation contract kept minimal:** `201` with the resource identifier, no `Location` header and no full resource DTO.
 
-E16 and E17 refinement texts must be read against the current schema (table names, `APP_ENV` values) when each epic enters execution.
+E17 and future epic refinement texts must be read against the current schema (table names, `APP_ENV` values) when each epic enters execution.
 
 ---
 
@@ -163,6 +164,8 @@ Ideas surfaced during refinement that were deliberately **not** turned into epic
 
 - **Business-level audit trail (DB-backed).** Distinct from technical logging (SLF4J + Logback, ADR 0004, delivered via E8). A "who did what" table for business events was proposed during E8/E12 refinement and intentionally deferred — revisit only after all currently planned epics (through E13) are closed. Not a replacement for structured logging; a separate concern if ever pursued.
 - **Global application cache.** The per-feature cache planned for the book metadata lookup was dropped in E15. If a cache is ever introduced, it should be a single, application-wide mechanism (and the Google Books lookup is the first candidate), not a configuration owned by one feature.
+- **Bounded contexts and identity ownership.** Revisit the boundaries between Customer and Identity aggregates before multi-tenancy or external accounts; user Identity currently belongs to the internal User aggregate.
+- **Heterogeneous identifiers.** `Customer` uses a string identifier while user/authentication entities use UUIDs. Revisit identifier consistency only with an explicit migration plan.
 - **`year` → `publicationDate` on `Book`.** Replace the integer publication year with a `LocalDate`, handling partial dates (year only, year and month) returned by providers. Deferred because it changes the database schema; today the year defaults to `0` and the author to `Unnamed` when neither the client nor the provider supplies them.
 - **Duplicate title and author.** The application keeps one record per book, author and ISBN, with no editions. A future rule should reject a new book whose title and author match an existing one under a different ISBN.
 - **Book remodeling and provider enrichment.** Manual registrations store empty category and description; enriching them with provider data was discussed and not implemented in E15. Revisit together with the `publicationDate` change.
@@ -176,7 +179,8 @@ Ideas surfaced during refinement that were deliberately **not** turned into epic
 | 0010 | Roadmap resequencing (E14–E17 ahead of E11–E13) + Cloudflare edge decisions | E14 — ✅ Accepted |
 | 0011 | Book metadata lookup (Google Books only), creation contract, factory pattern, schema consolidation | E15 — ✅ Accepted |
 | 0012 | Authentication: ES256/JWKS, Argon2id, session-bound activation/access/refresh tokens, brute-force backoff | E16 |
-| 0013 | Multi-tenancy model: discriminator column, explicit `TenantId`, composite FKs | E17 |
+| 0013 | Multi-tenancy model: discriminator column, explicit `TenantId`, composite FKs | E17 — v2 |
+| 0014 | Close v1 and establish the Spring-based v2 parity baseline | E16 closure |
 
 ADR 0006 also received Amendment 3 in E15 (`updated_at` maintained by a database trigger).
 
@@ -187,7 +191,7 @@ ADR 0006 also received Amendment 3 in E15 (`updated_at` maintained by a database
 Follows SemVer (`MAJOR.MINOR.PATCH`):
 
 - `0.y.z` while the project is in early development — internal contracts (architecture, persistence, framework) may still change without notice.
-- `1.0.0` is reserved for when the system stabilizes (around Phase 3).
+- `1.0.0` closes v1 after E16; future work proceeds in v2.
 - `alpha`/`beta`/`rc` suffixes only make sense from Marco 2 onward (once the REST API exists).
 - `SNAPSHOT` in `pom.xml` during ongoing development; tags/releases use the clean version.
 
@@ -207,7 +211,7 @@ Follows SemVer (`MAJOR.MINOR.PATCH`):
 
 ---
 
-**Last update:** Epic E14 (Edge Security — Cloudflare) and Epic E15 (Domain & API Refinement) closed. E14 moved DNS and edge protection to Cloudflare and locked the origin (ADR 0010). E15 delivered deterministic and unified listings, ISBN canonical form, loan creation policy and `closed_at`, the Google Books metadata lookup, and the Builder → Factory refactoring (ADR 0011; ADR 0006 Amendment 3). Epic E16 (Authentication & RBAC, Sprint 12) and Epic E17 (Multi-tenancy, Sprint 13) are refined and ready for execution; no admin account is created for an external person until E17 closes.
+**Last update:** E16 (Authentication & RBAC) closes v1 with ES256/JWKS sessions, account activation, role-based authorization, refresh/logout, and lockout/unlock (ADR 0012). E11–E13 and E17–E18 move to v2. V1 does not isolate tenants; do not create administrator accounts for external organizations. ADR 0014 supersedes ADR 0001 with the v2 direction.
 
 ---
 

@@ -15,6 +15,8 @@ The project is an incremental learning and engineering environment focused on so
 - Prevent duplicate ISBN and email records
 - Return structured errors with trace identifiers
 - Enforce idempotent and concurrency-safe loan transitions
+- Authenticate internal users with session-bound ES256 access, refresh, and activation tokens
+- Enforce role permissions, account activation, lockout, and administrator unlock
 - Serve Swagger UI and an OpenAPI contract
 
 ## Architecture
@@ -80,8 +82,43 @@ http://localhost:3000
 | Loans | `GET` | `/loans` | Search paginated loans |
 | Loans | `POST` | `/loans/{loanId}/returns` | Return a loan |
 | Loans | `PATCH` | `/loans/{loanId}/close-overdue` | Close an overdue loan |
+| Authentication | `POST` | `/auth/login` | Sign in with email and password |
+| Authentication | `POST` | `/auth/refresh` | Renew tokens for the existing session |
+| Authentication | `POST` | `/auth/logout` | Revoke the current session |
+| Authentication | `POST` | `/auth/activate` | Set the password for an invited account |
+| Users | `POST` | `/users` | Create an internal user and issue an activation token |
+| Users | `POST` | `/users/{id}/activation-token` | Reissue an activation token |
+| Users | `POST` | `/users/{id}/unlock` | Unlock a blocked account |
+| Setup | `POST` | `/setup/super-admin` | Create the first super administrator |
 
 List endpoints accept zero-based `page` and `limit` parameters. API responses use structured JSON errors and include `X-Trace-Id`.
+
+All book, customer, loan, and user-management requests require `Authorization: Bearer <accessToken>`. Login, refresh, activation, documentation, and JWKS are public; super-admin setup requires `X-Setup-Token`. Responses that contain a token are marked `Cache-Control: no-store`.
+
+### Authentication and roles
+
+The first super administrator is created once through `/setup/super-admin`. Set `AWS_SECRET_NAME` to the JSON field containing the setup token (for example, `SA_TOKEN`), set `AWS_SECRET_ID` to the secret identifier, and send the matching `X-Setup-Token`. In production, the gateway secret is read at request time from AWS Secrets Manager.
+
+An administrator invites a colleague through `POST /users`; the account is created in `PENDING_ACTIVATION` and the response contains a single-use activation token valid for 12 hours by default. The invited person submits that token and their own policy-compliant password to `POST /auth/activate`. Tokens are never persisted. Reissuing an activation token revokes its predecessor.
+
+| Role | User administration | Books | Customers | Loans |
+|---|---|---|---|---|
+| `SA` | Create/reissue/unlock `ADMIN` only | None | None | None |
+| `ADMIN` | Create/reissue/unlock `SUPERVISOR` and `OPERATOR` | Read/write | Manage | Manage |
+| `SUPERVISOR` | None | Read/write | Manage | Manage |
+| `OPERATOR` | None | Read | Manage | Manage |
+
+Access and refresh tokens are bound to one authentication session. Sessions have a fixed 12-hour deadline; refresh never extends it. Logging out revokes the session immediately. Four consecutive failed passwords lock an active account for 30 minutes; the next failed attempt after that lock expires blocks the account. An authorized superior can unlock a blocked account without changing its password.
+
+To generate a local ES256 keyset:
+
+```bash
+JWT_SECRET="$(scripts/generate-jwt-secret.sh)" mvn exec:java
+```
+
+The script prints one-line JSON with a private P-256 `current` JWK and `previous: null`. Keep this value in a private local secret store; do not commit it. The generated key is ephemeral if not saved, so restarting with a new value invalidates existing tokens. Production requires `JWT_SECRET` to be configured as a keyset containing `current` and the prior public JWK during rotation. `jwt.activation-audience` and `jwt.activation-ttl-minutes` configure activation tokens; the default lifetime is 720 minutes.
+
+The supported owner and staff roles in v1 are for one library. External administrators must not be invited until tenant isolation is implemented in v2.
 
 - Swagger UI: `/docs`
 - OpenAPI JSON: `/openapi.json`
@@ -108,7 +145,7 @@ GOOGLE_BOOKS_API_KEY=
 
 Use `.env.example` as a starting point.
 
-`APP_ENV` supports `prod`, `test`, and local values such as `development`. The `test` profile uses a fake Google Books gateway.
+`APP_ENV` supports `prod`, `test`, and local values such as `development`. The `test` profile uses a fake Google Books gateway. `JWT_SECRET` is required in production and is an EC P-256 JWK keyset; local development and tests can use an ephemeral key. `AWS_SECRET_ID` identifies the gateway secret and `AWS_SECRET_NAME` selects its setup-token property.
 
 ## Run Locally
 
@@ -206,6 +243,10 @@ Production infrastructure includes Cloudflare, Nginx, Let's Encrypt, Amazon ECS,
 - [Project overview](docs/PROJECT_OVERVIEW.md)
 - [Engineering backlog](docs/BACKLOG.md)
 - [Architecture Decision Records](docs/adr/)
+
+### Version 1 closure
+
+Version `1.0.0` closes the framework-free v1 API. Epics E11, E12, E13, E17, and E18 are deferred to v2. The next project iteration will move to Spring and begin with API/OpenAPI/E2E parity before adding new features; see ADRs 0012 and 0014. V1 deliberately has no tenant isolation, so no accounts for external organizations should be created.
 
 ## License
 

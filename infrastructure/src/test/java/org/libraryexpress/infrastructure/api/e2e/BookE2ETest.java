@@ -15,6 +15,11 @@ import org.libraryexpress.infrastructure.E2ETest;
 @DisplayName("Book Aggregate Endpoints - E2E Test")
 class BookE2ETest extends E2EBaseConfig {
 
+    @BeforeAll
+    static void authenticateRequests() {
+        authenticateTestAdmin();
+    }
+
     @Test
     @Order(1)
     @DisplayName("Should register successfully a book and receive a 201 status code")
@@ -29,7 +34,8 @@ class BookE2ETest extends E2EBaseConfig {
             }
             """;
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .header("X-Trace-Id", "7278e119-b087-4528-87bd-a5e8809b9c49")
                 .body(bookPayload)
                 .when()
@@ -42,7 +48,8 @@ class BookE2ETest extends E2EBaseConfig {
     @Order(2)
     @DisplayName("Should get a book by isbn when the data provided is valid")
     void shouldGetBookPreviouslySaved_whenProvideValidIsbn() {
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .when()
                 .get("/books/9788520923580")
                 .then()
@@ -57,9 +64,10 @@ class BookE2ETest extends E2EBaseConfig {
     @Order(3)
     @DisplayName("Should get a book by isbn when the data provided is valid")
     void shouldSuccessfullyListBooks_whenCallEndpoint() {
-        BookDTO bookDto = get("/books/9788520923580").as(BookDTO.class);
+        BookDTO bookDto = authenticated().get("/books/9788520923580").as(BookDTO.class);
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .param("id", bookDto.id())
                 .when()
                 .get("/books")
@@ -68,7 +76,8 @@ class BookE2ETest extends E2EBaseConfig {
                 .body("items", hasSize(1))
                 .body("items[0].id", is(bookDto.id()));
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .param("isbn", bookDto.isbn())
                 .when()
                 .get("/books")
@@ -77,7 +86,8 @@ class BookE2ETest extends E2EBaseConfig {
                 .body("items", hasSize(1))
                 .body("items[0].id", is(bookDto.id()));
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .when()
                 .get("/books")
                 .then()
@@ -89,7 +99,8 @@ class BookE2ETest extends E2EBaseConfig {
                 .body("total", is(1))
                 .body("items[0].id", is(bookDto.id()));
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .param("page", 1)
                 .param("limit", 5)
                 .when()
@@ -117,7 +128,8 @@ class BookE2ETest extends E2EBaseConfig {
             }
             """;
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .body(bookPayload)
                 .when()
                 .post("/books")
@@ -132,7 +144,8 @@ class BookE2ETest extends E2EBaseConfig {
     @Order(5)
     @DisplayName("Should throw an error with status code 400 when provide an invalid isbn")
     void shouldThrowError_whenProvideAnInvalidIsbn() {
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .when()
                 .get("/books/995-29-6XL01-22-4")
                 .then()
@@ -153,7 +166,8 @@ class BookE2ETest extends E2EBaseConfig {
             }
             """;
 
-        String bookId = given().contentType(ContentType.JSON)
+        String bookId = authenticated()
+                .contentType(ContentType.JSON)
                 .body(bookPayload)
                 .when()
                 .post("/books")

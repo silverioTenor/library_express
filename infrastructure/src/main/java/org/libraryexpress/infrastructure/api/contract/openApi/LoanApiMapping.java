@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
@@ -20,6 +21,17 @@ import org.libraryexpress.infrastructure.api.routing.HttpContextRequest;
 import org.libraryexpress.infrastructure.api.routing.HttpContextResponse;
 
 @Tag(name = "Loans", description = "Loan lifecycle endpoints")
+@SecurityRequirement(name = "bearerAuth")
+@ApiResponses({
+    @ApiResponse(
+            responseCode = "401",
+            description = "Missing or invalid access token",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+    @ApiResponse(
+            responseCode = "403",
+            description = "The user's role does not have the required permission",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+})
 public interface LoanApiMapping {
 
     @Schema(name = "CreateLoanRequest")

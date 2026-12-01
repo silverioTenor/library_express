@@ -39,6 +39,17 @@ class SessionUnitTest {
     }
 
     @Test
+    @DisplayName("Should create an activation session that expires exactly twelve hours later")
+    void shouldCreateActivationSession_whenIdentityAndClockAreValid() {
+        Clock clock = Clock.fixed(CREATED_AT, ZoneOffset.UTC);
+
+        Session session = Session.createActivation(IDENTITY_ID, clock);
+
+        assertEquals(SessionType.ACTIVATION, session.getType());
+        assertEquals(CREATED_AT.plusSeconds(12 * 60 * 60), session.getExpiresAt());
+    }
+
+    @Test
     @DisplayName("Should reject a session when any required value is null")
     void shouldThrowException_whenRequiredValuesAreNull() {
         UUID id = UUID.randomUUID();

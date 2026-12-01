@@ -1,7 +1,10 @@
 # ADR 0001: Keep Library Express Framework-Free; Defer Spring Boot to the Next Project
 
 ## Status
-Accepted
+Superseded by ADR 0014 for the post-v1 project direction.
+
+## Supersession note
+The framework-free decision remains the architecture of v1. ADR 0014 changes only the forward-looking decision: v2 will evolve Library Express on Spring, beginning with API, OpenAPI, and end-to-end parity before new features.
 
 ## Context
 The original Phase 2 engineering roadmap included an epic (previously numbered E9) for migrating Library Express from raw Java/JDBC to Spring Boot, planned to run after Go Live (Marco 2). Library Express was deliberately built without a framework — manual dependency injection, raw JDBC, hand-rolled test infrastructure — specifically so that the concepts a framework like Spring abstracts away (DI containers, ORM, connection pooling wiring, etc.) would be understood firsthand before being hidden behind annotations.

@@ -22,6 +22,11 @@ import org.libraryexpress.infrastructure.E2ETest;
 @DisplayName("Loan Aggregate endpoint - E2E Test")
 public class LoanE2ETest extends E2EBaseConfig {
 
+    @BeforeAll
+    static void authenticateRequests() {
+        authenticateTestAdmin();
+    }
+
     @Test
     @Order(1)
     @DisplayName("Should create a new loan when all data provided is valid")
@@ -39,7 +44,8 @@ public class LoanE2ETest extends E2EBaseConfig {
                 }
                 """.formatted(customer.id(), book.id());
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .body(payload)
                 .when()
                 .post("/loans")
@@ -54,14 +60,16 @@ public class LoanE2ETest extends E2EBaseConfig {
         var customer = TestDataFactory.getCustomer("j.doe@test.com");
         var book = TestDataFactory.getBook("9788535902778");
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .param("customerId", customer.id())
                 .when()
                 .get("/loans")
                 .then()
                 .statusCode(200);
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .param("bookId", book.id())
                 .when()
                 .get("/loans")
@@ -69,7 +77,8 @@ public class LoanE2ETest extends E2EBaseConfig {
                 .statusCode(200)
                 .body("items[0].bookId", is(book.id()));
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .param("statuses", "ACTIVE")
                 .when()
                 .get("/loans")

@@ -1,5 +1,6 @@
 package org.libraryexpress.domain.identity.entity;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import org.libraryexpress.domain.core.exception.InvalidArgumentException;
@@ -11,6 +12,10 @@ import org.libraryexpress.domain.identity.valueobject.PlainPassword;
 
 /** Credentials and access state. Profile and hierarchy data live in User. */
 public class Identity {
+
+    public static final int LOCKOUT_FAILURE_THRESHOLD = 4;
+    public static final int BLOCK_FAILURE_THRESHOLD = 5;
+    public static final Duration LOCKOUT_DURATION = Duration.ofMinutes(30);
 
     private final UUID id;
     private final Email email;
@@ -92,6 +97,27 @@ public class Identity {
     public boolean canAuthenticate() {
         return status == IdentityStatus.ACTIVE && passwordHash != null;
     }
+
+    public boolean isLockedAt(Instant now) {
+        return lockedUntil != null && now.isBefore(lockedUntil);
+    }
+
+    public FailedLoginTransition failedLoginAt(Instant now) {
+        if (status != IdentityStatus.ACTIVE || isLockedAt(now)) {
+            return new FailedLoginTransition(status, failedAttempts, lockedUntil);
+        }
+
+        int nextFailedAttempts = failedAttempts + 1;
+        if (nextFailedAttempts >= BLOCK_FAILURE_THRESHOLD) {
+            return new FailedLoginTransition(IdentityStatus.BLOCKED, nextFailedAttempts, null);
+        }
+        if (nextFailedAttempts == LOCKOUT_FAILURE_THRESHOLD) {
+            return new FailedLoginTransition(IdentityStatus.ACTIVE, nextFailedAttempts, now.plus(LOCKOUT_DURATION));
+        }
+        return new FailedLoginTransition(IdentityStatus.ACTIVE, nextFailedAttempts, null);
+    }
+
+    public record FailedLoginTransition(IdentityStatus status, int failedAttempts, Instant lockedUntil) {}
 
     public UUID getId() {
         return id;

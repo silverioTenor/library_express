@@ -73,6 +73,20 @@ class NimbusTokenIssuerUnitTest {
     }
 
     @Test
+    @DisplayName("Should issue an activation token with its own type, audience, and session deadline")
+    void shouldSetActivationClaims_whenIssuingActivationToken() throws Exception {
+        Session session = Session.createActivation(UUID.randomUUID(), clockAt(NOW));
+
+        SignedJWT jwt = SignedJWT.parse(issuer.issueActivation(session).value());
+        JWTClaimsSet claims = jwt.getJWTClaimsSet();
+
+        assertEquals("activation+jwt", jwt.getHeader().getType().getType());
+        assertEquals(session.getId().toString(), claims.getStringClaim("sid"));
+        assertEquals(List.of("library-express-activation"), claims.getAudience());
+        assertEquals(session.getExpiresAt(), claims.getExpirationTime().toInstant());
+    }
+
+    @Test
     @DisplayName("Should never exceed the session deadline")
     void shouldCapExpiry_whenSessionEndsBeforeTokenLifetime() throws Exception {
         // Session created 11h40m ago => 20 minutes left.
