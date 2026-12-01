@@ -7,7 +7,8 @@ import java.util.Set;
 /** Token kinds. Each one has its own JOSE typ header, audience, lifetime and mandatory claims. */
 enum TokenType {
     ACCESS("at+jwt", Set.of("sub", "role", "sid", "iss", "aud", "iat", "exp")),
-    REFRESH("refresh+jwt", Set.of("sid", "iss", "aud", "iat", "exp"));
+    REFRESH("refresh+jwt", Set.of("sid", "iss", "aud", "iat", "exp")),
+    ACTIVATION("activation+jwt", Set.of("sid", "iss", "aud", "iat", "exp"));
 
     private final JOSEObjectType joseType;
     private final Set<String> requiredClaims;
@@ -29,6 +30,7 @@ enum TokenType {
         return switch (this) {
             case ACCESS -> settings.accessAudience();
             case REFRESH -> settings.refreshAudience();
+            case ACTIVATION -> settings.activationAudience();
         };
     }
 
@@ -36,6 +38,7 @@ enum TokenType {
         return switch (this) {
             case ACCESS -> settings.accessTtl();
             case REFRESH -> settings.refreshTtl();
+            case ACTIVATION -> settings.activationTtl();
         };
     }
 }

@@ -8,9 +8,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -87,6 +87,10 @@ class LoginUnitTest {
                 .thenReturn(new IssuedToken("refresh-token", NOW.plus(Duration.ofHours(1))));
     }
 
+    private void stubFailureReset() {
+        when(userRepository.resetLoginFailures(any())).thenReturn(true);
+    }
+
     private void assertRefusedWithoutSession(LoginDTO request) {
         assertThrows(InvalidCredentialsException.class, () -> login().execute(request));
 
@@ -100,8 +104,9 @@ class LoginUnitTest {
     void shouldIssueTokens_whenCredentialsAreValid() {
         User user = activeUser();
         when(userRepository.getByEmail(EMAIL)).thenReturn(Optional.of(user));
-        when(passwordHasher.verify(any(), eq(STORED_HASH))).thenReturn(true);
+        when(passwordHasher.verify(any(), any())).thenReturn(true);
         when(passwordHasher.needsRehash(STORED_HASH)).thenReturn(false);
+        stubFailureReset();
         stubTokens();
 
         AuthTokenDTO response = login().execute(new LoginDTO(EMAIL, PASSWORD));
@@ -184,6 +189,7 @@ class LoginUnitTest {
         when(passwordHasher.verify(any(), eq(STORED_HASH))).thenReturn(true);
         when(passwordHasher.needsRehash(STORED_HASH)).thenReturn(true);
         when(passwordHasher.hash(any())).thenReturn(upgraded);
+        stubFailureReset();
         stubTokens();
 
         login().execute(new LoginDTO(EMAIL, PASSWORD));
@@ -198,6 +204,7 @@ class LoginUnitTest {
         when(passwordHasher.verify(any(), eq(STORED_HASH))).thenReturn(true);
         when(passwordHasher.needsRehash(STORED_HASH)).thenReturn(true);
         when(passwordHasher.hash(any())).thenThrow(new IllegalStateException("hasher down"));
+        stubFailureReset();
         stubTokens();
 
         AuthTokenDTO response = login().execute(new LoginDTO(EMAIL, PASSWORD));
@@ -212,8 +219,28 @@ class LoginUnitTest {
         when(userRepository.getByEmail(EMAIL)).thenReturn(Optional.of(activeUser()));
         when(passwordHasher.verify(any(), eq(STORED_HASH))).thenReturn(true);
         when(passwordHasher.needsRehash(STORED_HASH)).thenReturn(false);
+        stubFailureReset();
         when(tokenIssuer.issueAccess(any(), any(), any())).thenThrow(new IllegalStateException("sign failure"));
 
         assertThrows(IllegalStateException.class, () -> login().execute(new LoginDTO(EMAIL, PASSWORD)));
+    }
+
+    @Test
+    @DisplayName("Should refuse a locked account and avoid counting another failed attempt")
+    void shouldRefuseWithoutCounting_whenIdentityIsLocked() {
+        Identity locked = Identity.restore(
+                UUID.randomUUID(),
+                EMAIL,
+                STORED_HASH.value(),
+                IdentityStatus.ACTIVE,
+                4,
+                NOW.plus(30, ChronoUnit.MINUTES));
+        when(userRepository.getByEmail(EMAIL)).thenReturn(Optional.of(userWith(locked)));
+        when(passwordHasher.verify(any(), any())).thenReturn(true);
+
+        assertRefusedWithoutSession(new LoginDTO(EMAIL, PASSWORD));
+
+        verify(userRepository, never()).recordFailedLogin(any(), any());
+        verify(passwordHasher).verify(any(), any());
     }
 }

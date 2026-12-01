@@ -16,6 +16,11 @@ import org.libraryexpress.infrastructure.E2ETest;
 @DisplayName("Customer Aggregate Endpoints - E2E Test")
 class CustomerE2ETest extends E2EBaseConfig {
 
+    @BeforeAll
+    static void authenticateRequests() {
+        authenticateTestAdmin();
+    }
+
     @Test
     @Order(1)
     @DisplayName("Should create successfully a new customer when provided a valid data")
@@ -27,7 +32,8 @@ class CustomerE2ETest extends E2EBaseConfig {
                 }
                 """;
 
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .header("X-Trace-Id", "e84830f5-a167-4748-9a31-7c3fb0f99165")
                 .body(customerPayload)
                 .when()
@@ -40,7 +46,8 @@ class CustomerE2ETest extends E2EBaseConfig {
     @Order(2)
     @DisplayName("Should find a registered customer when provided a valid email")
     void shouldFindCustomer_whenProvidedValidEmail() {
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .queryParam("email", "j.doe@test.com")
                 .when()
                 .get("/customers")
@@ -56,7 +63,8 @@ class CustomerE2ETest extends E2EBaseConfig {
     @DisplayName("Should update email customer when provided a non-used email")
     void shouldUpdateCustomerEmail_whenProvidedANonUsedEmail() {
         // Get an exist customer
-        var result = given().contentType(ContentType.JSON)
+        var result = authenticated()
+                .contentType(ContentType.JSON)
                 .queryParam("email", "j.doe@test.com")
                 .when()
                 .get("/customers")
@@ -74,7 +82,8 @@ class CustomerE2ETest extends E2EBaseConfig {
         String path = "/customers/" + customerDto.id() + "/update-email";
 
         // Update email
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .param("id", customerDto.id())
                 .body(payload)
                 .when()
@@ -83,7 +92,8 @@ class CustomerE2ETest extends E2EBaseConfig {
                 .statusCode(204);
 
         // Get customer with email updated
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .queryParam("email", "another@test.com")
                 .when()
                 .get("/customers")
@@ -98,7 +108,8 @@ class CustomerE2ETest extends E2EBaseConfig {
     @DisplayName("Should list customers when previous registered")
     void shouldListCustomers_whenPreviousRegistered() {
         // No provided page and limit
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .when()
                 .get("/customers")
                 .then()
@@ -110,7 +121,8 @@ class CustomerE2ETest extends E2EBaseConfig {
                 .body("total", is(1));
 
         // Provided page and limit
-        given().contentType(ContentType.JSON)
+        authenticated()
+                .contentType(ContentType.JSON)
                 .queryParam("page", 1)
                 .queryParam("limit", 5)
                 .when()

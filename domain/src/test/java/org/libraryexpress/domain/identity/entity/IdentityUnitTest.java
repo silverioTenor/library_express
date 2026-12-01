@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
@@ -160,6 +161,65 @@ class IdentityUnitTest {
         assertTrue(active.canAuthenticate());
         assertFalse(pending.canAuthenticate());
         assertFalse(blocked.canAuthenticate());
+    }
+
+    @Test
+    @DisplayName("Should count the first three consecutive failures without locking")
+    void shouldRemainActive_whenFirstThreeFailuresOccur() {
+        Identity identity = Identity.createActive("active@example.com", PasswordHash.of(VALID_HASH));
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+
+        Identity.FailedLoginTransition first = identity.failedLoginAt(now);
+        Identity.FailedLoginTransition second = Identity.restore(
+                        identity.getId(),
+                        "active@example.com",
+                        VALID_HASH,
+                        first.status(),
+                        first.failedAttempts(),
+                        first.lockedUntil())
+                .failedLoginAt(now);
+        Identity.FailedLoginTransition third = Identity.restore(
+                        identity.getId(),
+                        "active@example.com",
+                        VALID_HASH,
+                        second.status(),
+                        second.failedAttempts(),
+                        second.lockedUntil())
+                .failedLoginAt(now);
+
+        assertEquals(1, first.failedAttempts());
+        assertEquals(2, second.failedAttempts());
+        assertEquals(3, third.failedAttempts());
+        assertEquals(IdentityStatus.ACTIVE, third.status());
+        assertNull(third.lockedUntil());
+    }
+
+    @Test
+    @DisplayName("Should lock the account for thirty minutes on the fourth consecutive failure")
+    void shouldLock_whenFourthConsecutiveFailureOccurs() {
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+        Identity identity =
+                Identity.restore(UUID.randomUUID(), "active@example.com", VALID_HASH, IdentityStatus.ACTIVE, 3, null);
+
+        Identity.FailedLoginTransition transition = identity.failedLoginAt(now);
+
+        assertEquals(IdentityStatus.ACTIVE, transition.status());
+        assertEquals(4, transition.failedAttempts());
+        assertEquals(now.plusSeconds(1800), transition.lockedUntil());
+    }
+
+    @Test
+    @DisplayName("Should block the account on the first failure after its lock expires")
+    void shouldBlock_whenFailureOccursAfterLockExpires() {
+        Instant now = Instant.parse("2026-11-24T12:31:00Z");
+        Identity identity = Identity.restore(
+                UUID.randomUUID(), "active@example.com", VALID_HASH, IdentityStatus.ACTIVE, 4, now.minusSeconds(60));
+
+        Identity.FailedLoginTransition transition = identity.failedLoginAt(now);
+
+        assertEquals(IdentityStatus.BLOCKED, transition.status());
+        assertEquals(5, transition.failedAttempts());
+        assertNull(transition.lockedUntil());
     }
 
     @Test

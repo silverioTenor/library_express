@@ -108,12 +108,20 @@ public final class ConfigRegistry {
         return resolve("jwt.refresh-audience", "library-express-auth");
     }
 
+    public static String getJwtActivationAudience() {
+        return resolve("jwt.activation-audience", "library-express-activation");
+    }
+
     public static long getJwtAccessTtlMinutes() {
         return Long.parseLong(resolve("jwt.access-ttl-minutes", "60"));
     }
 
     public static long getJwtRefreshTtlMinutes() {
         return Long.parseLong(resolve("jwt.refresh-ttl-minutes", "60"));
+    }
+
+    public static long getJwtActivationTtlMinutes() {
+        return Long.parseLong(resolve("jwt.activation-ttl-minutes", "720"));
     }
 
     public static int getAuthHashMaxConcurrency() {

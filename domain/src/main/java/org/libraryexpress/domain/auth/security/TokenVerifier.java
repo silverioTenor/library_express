@@ -8,4 +8,6 @@ public interface TokenVerifier {
 
     /** @return the session id (sid) carried by a valid refresh token. */
     UUID verifyRefresh(String token);
+
+    UUID verifyActivation(String token);
 }

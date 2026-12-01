@@ -1,6 +1,9 @@
 package org.libraryexpress.infrastructure.api.e2e;
 
 import io.restassured.RestAssured;
+import io.restassured.builder.RequestSpecBuilder;
+import io.restassured.http.ContentType;
+import io.restassured.specification.RequestSpecification;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -19,6 +22,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 public abstract class E2EBaseConfig {
 
     protected static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+    private static final String SETUP_TOKEN = "sad09w3k49rf04jfo3f80r2-30le43";
+    protected static String accessToken;
 
     private static final AtomicBoolean serverStarted = new AtomicBoolean(false);
 
@@ -57,6 +62,7 @@ public abstract class E2EBaseConfig {
             }));
         }
 
+        RestAssured.requestSpecification = null;
         RestAssured.baseURI = "http://localhost";
         RestAssured.port = 3000;
     }
@@ -80,5 +86,100 @@ public abstract class E2EBaseConfig {
         } catch (SQLException e) {
             LOG.error("Failed to execute truncate on the database: " + e.getMessage(), e);
         }
+    }
+
+    protected static void authenticateTestAdmin() {
+        String setupPayload = """
+                    {
+                        "name": "E2E Super Administrator",
+                        "email": "e2e.admin@test.com",
+                        "password": "N0tCommon-LongPassword!2026"
+                    }
+                    """;
+
+        RestAssured.given()
+                .contentType(ContentType.JSON)
+                .header("X-Setup-Token", SETUP_TOKEN)
+                .body(setupPayload)
+                .when()
+                .post("/setup/super-admin")
+                .then()
+                .statusCode(201);
+
+        String superAdminLoginPayload = """
+                    {
+                        "email": "e2e.admin@test.com",
+                        "password": "N0tCommon-LongPassword!2026"
+                    }
+                    """;
+
+        String superAdminAccessToken = RestAssured.given()
+                .contentType(ContentType.JSON)
+                .body(superAdminLoginPayload)
+                .when()
+                .post("/auth/login")
+                .then()
+                .statusCode(200)
+                .extract()
+                .path("accessToken");
+
+        String createAdminPayload = """
+                {
+                    "name": "E2E Administrator",
+                    "email": "e2e.business-admin@test.com",
+                    "role": "ADMIN"
+                }
+                """;
+
+        String activationToken = RestAssured.given()
+                .contentType(ContentType.JSON)
+                .header("Authorization", "Bearer " + superAdminAccessToken)
+                .body(createAdminPayload)
+                .when()
+                .post("/users")
+                .then()
+                .statusCode(201)
+                .extract()
+                .path("activationToken");
+
+        String activateAdminPayload = """
+                {
+                    "token": "%s",
+                    "password": "N0tCommon-LongPassword!2026"
+                }
+                """.formatted(activationToken);
+
+        RestAssured.given()
+                .contentType(ContentType.JSON)
+                .body(activateAdminPayload)
+                .when()
+                .post("/auth/activate")
+                .then()
+                .statusCode(204);
+
+        String adminLoginPayload = """
+                {
+                    "email": "e2e.business-admin@test.com",
+                    "password": "N0tCommon-LongPassword!2026"
+                }
+                """;
+
+        accessToken = RestAssured.given()
+                .contentType(ContentType.JSON)
+                .body(adminLoginPayload)
+                .when()
+                .post("/auth/login")
+                .then()
+                .statusCode(200)
+                .extract()
+                .path("accessToken");
+
+        RestAssured.requestSpecification = new RequestSpecBuilder()
+                .addHeader("Authorization", "Bearer " + accessToken)
+                .build();
+    }
+
+    protected static RequestSpecification authenticated() {
+        return RestAssured.given().header("Authorization", "Bearer " + accessToken);
     }
 }

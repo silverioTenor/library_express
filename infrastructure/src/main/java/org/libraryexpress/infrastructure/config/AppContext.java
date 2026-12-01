@@ -4,7 +4,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.libraryexpress.application.auth.usecase.ActivateAccount;
 import org.libraryexpress.application.auth.usecase.Login;
+import org.libraryexpress.application.auth.usecase.Logout;
+import org.libraryexpress.application.auth.usecase.Refresh;
 import org.libraryexpress.application.book.mapper.BookMapper;
 import org.libraryexpress.application.book.usecase.FindBook;
 import org.libraryexpress.application.book.usecase.RegisterBook;
@@ -20,6 +23,9 @@ import org.libraryexpress.application.loan.usecase.CreateLoan;
 import org.libraryexpress.application.loan.usecase.LoanReturn;
 import org.libraryexpress.application.loan.usecase.SearchLoans;
 import org.libraryexpress.application.user.usecase.CreateSuperAdmin;
+import org.libraryexpress.application.user.usecase.CreateUser;
+import org.libraryexpress.application.user.usecase.ReissueActivationToken;
+import org.libraryexpress.application.user.usecase.UnlockUser;
 import org.libraryexpress.domain.auth.security.TokenIssuer;
 import org.libraryexpress.domain.auth.security.TokenVerifier;
 import org.libraryexpress.domain.book.gateway.BookMetadataGateway;
@@ -31,6 +37,7 @@ import org.libraryexpress.domain.identity.valueobject.PasswordHash;
 import org.libraryexpress.domain.loan.validator.LoanEligibilityValidator;
 import org.libraryexpress.domain.loan.validator.LoanPeriodValidator;
 import org.libraryexpress.infrastructure.api.controller.*;
+import org.libraryexpress.infrastructure.api.guard.AuthenticationGuard;
 import org.libraryexpress.infrastructure.api.guard.CreateSuperAdminGuard;
 import org.libraryexpress.infrastructure.api.routes.*;
 import org.libraryexpress.infrastructure.api.routing.openApi.OpenApiContractHandler;
@@ -78,22 +85,28 @@ public class AppContext {
         private final RouteOrchestrator orchestrator;
 
         private Routes(Guards guards, Controllers controllers, Documentation documentation) {
-            BookRouteModule bookRouteModule = new BookRouteModule(controllers.bookController);
-            CustomerRouteModule customerRouteModule = new CustomerRouteModule(controllers.customerController);
-            LoanRouteModule loanRouteModule = new LoanRouteModule(controllers.loanController);
+            BookRouteModule bookRouteModule =
+                    new BookRouteModule(controllers.bookController, guards.authenticationGuard);
+            CustomerRouteModule customerRouteModule =
+                    new CustomerRouteModule(controllers.customerController, guards.authenticationGuard);
+            LoanRouteModule loanRouteModule =
+                    new LoanRouteModule(controllers.loanController, guards.authenticationGuard);
             DocsRouteModule docsRouteModule =
                     new DocsRouteModule(documentation.openApiContractHandler, documentation.swaggerUiHandler);
             RestrictRouteModule restrictRouteModule =
                     new RestrictRouteModule(controllers.restrictController, guards.createSuperAdminGuard);
-            AuthRouteModule authRouteModule =
-                    new AuthRouteModule(controllers.authController, controllers.jwksController);
+            AuthRouteModule authRouteModule = new AuthRouteModule(
+                    controllers.authController, controllers.jwksController, guards.authenticationGuard);
+            UserRouteModule userRouteModule =
+                    new UserRouteModule(controllers.userController, guards.authenticationGuard);
             this.orchestrator = new RouteOrchestrator(
                     bookRouteModule,
                     customerRouteModule,
                     loanRouteModule,
                     docsRouteModule,
                     restrictRouteModule,
-                    authRouteModule);
+                    authRouteModule,
+                    userRouteModule);
         }
     }
 
@@ -164,6 +177,12 @@ public class AppContext {
         private final CloseOverdueLoan closeOverdueLoan;
         private final CreateSuperAdmin createSuperAdmin;
         private final Login login;
+        private final ActivateAccount activateAccount;
+        private final CreateUser createUser;
+        private final ReissueActivationToken reissueActivationToken;
+        private final Refresh refresh;
+        private final Logout logout;
+        private final UnlockUser unlockUser;
 
         private UseCases(
                 TransactionManager transactionManager,
@@ -206,6 +225,35 @@ public class AppContext {
                     security.tokenIssuer,
                     transactionManager,
                     clock);
+            this.activateAccount = new ActivateAccount(
+                    security.tokenVerifier,
+                    repositories.sessionDbRepository,
+                    repositories.userDbRepository,
+                    security.passwordHasher,
+                    transactionManager,
+                    clock);
+            this.createUser = new CreateUser(
+                    repositories.userDbRepository,
+                    repositories.sessionDbRepository,
+                    security.tokenIssuer,
+                    transactionManager,
+                    clock,
+                    Duration.ofMinutes(ConfigRegistry.getJwtActivationTtlMinutes()));
+            this.reissueActivationToken = new ReissueActivationToken(
+                    repositories.userDbRepository,
+                    repositories.sessionDbRepository,
+                    security.tokenIssuer,
+                    transactionManager,
+                    clock,
+                    Duration.ofMinutes(ConfigRegistry.getJwtActivationTtlMinutes()));
+            this.refresh = new Refresh(
+                    security.tokenVerifier,
+                    security.tokenIssuer,
+                    repositories.sessionDbRepository,
+                    repositories.userDbRepository,
+                    clock);
+            this.logout = new Logout(repositories.sessionDbRepository, clock);
+            this.unlockUser = new UnlockUser(repositories.userDbRepository);
         }
     }
 
@@ -217,6 +265,7 @@ public class AppContext {
         private final RestrictController restrictController;
         private final JwksController jwksController;
         private final AuthController authController;
+        private final UserController userController;
 
         private Controllers(UseCases useCases, Security security) {
             this.bookController = new BookController(useCases.registerBook, useCases.findBook, useCases.searchBooks);
@@ -226,7 +275,10 @@ public class AppContext {
                     useCases.createLoan, useCases.searchLoans, useCases.loanReturn, useCases.closeOverdueLoan);
             this.restrictController = new RestrictController(useCases.createSuperAdmin);
             this.jwksController = new JwksController(security.jwtKeySet);
-            this.authController = new AuthController(useCases.login);
+            this.authController =
+                    new AuthController(useCases.login, useCases.activateAccount, useCases.refresh, useCases.logout);
+            this.userController =
+                    new UserController(useCases.createUser, useCases.reissueActivationToken, useCases.unlockUser);
         }
     }
 
@@ -263,8 +315,10 @@ public class AppContext {
                     ConfigRegistry.getJwtIssuer(),
                     ConfigRegistry.getJwtAccessAudience(),
                     ConfigRegistry.getJwtRefreshAudience(),
+                    ConfigRegistry.getJwtActivationAudience(),
                     Duration.ofMinutes(ConfigRegistry.getJwtAccessTtlMinutes()),
-                    Duration.ofMinutes(ConfigRegistry.getJwtRefreshTtlMinutes()));
+                    Duration.ofMinutes(ConfigRegistry.getJwtRefreshTtlMinutes()),
+                    Duration.ofMinutes(ConfigRegistry.getJwtActivationTtlMinutes()));
             this.jwtKeySet =
                     JwtKeySetLoader.load(ConfigRegistry.getJwtSecret().orElse(null), ConfigRegistry.getAppEnv());
             this.tokenIssuer = new NimbusTokenIssuer(jwtKeySet, jwtSettings, clock);
@@ -275,10 +329,13 @@ public class AppContext {
     private static final class Guards {
 
         private CreateSuperAdminGuard createSuperAdminGuard;
+        private final AuthenticationGuard authenticationGuard;
 
         private Guards(Controllers controllers, Repositories repositories, Security security) {
             this.createSuperAdminGuard = new CreateSuperAdminGuard(
                     repositories.userDbRepository, security.secretProvider, security.secretId);
+            this.authenticationGuard =
+                    new AuthenticationGuard(security.tokenVerifier, repositories.userDbRepository, clock);
         }
     }
 

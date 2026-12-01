@@ -8,7 +8,7 @@ public record AccessClaims(UUID userId, Role role, UUID sessionId) {
 
     public AccessClaims {
         Objects.requireNonNull(userId, "userId is required");
-        Objects.requireNonNull(userId, "Role is required");
-        Objects.requireNonNull(userId, "sessionId is required");
+        Objects.requireNonNull(role, "Role is required");
+        Objects.requireNonNull(sessionId, "sessionId is required");
     }
 }

@@ -62,13 +62,30 @@ class NimbusTokenVerifierUnitTest {
     }
 
     @Test
+    @DisplayName("Should verify an activation token and return its session identifier")
+    void shouldReturnSessionId_whenActivationTokenIsValid() {
+        Session activationSession = Session.createActivation(UUID.randomUUID(), clockAt(NOW));
+
+        assertEquals(
+                activationSession.getId(),
+                verifier.verifyActivation(
+                        issuer.issueActivation(activationSession).value()));
+    }
+
+    @Test
     @DisplayName("Should reject tokens of another type")
     void shouldReject_whenTokenTypeIsSwapped() {
         String access = issuer.issueAccess(userId, Role.ADMIN, session).value();
         String refresh = issuer.issueRefresh(session).value();
+        Session activationSession = Session.createActivation(UUID.randomUUID(), clockAt(NOW));
+        String activation = issuer.issueActivation(activationSession).value();
 
         assertRejectedAsAccess(refresh);
+        assertRejectedAsAccess(activation);
         assertThrows(InvalidCredentialsException.class, () -> verifier.verifyRefresh(access));
+        assertThrows(InvalidCredentialsException.class, () -> verifier.verifyRefresh(activation));
+        assertThrows(InvalidCredentialsException.class, () -> verifier.verifyActivation(access));
+        assertThrows(InvalidCredentialsException.class, () -> verifier.verifyActivation(refresh));
     }
 
     @Test

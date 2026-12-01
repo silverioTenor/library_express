@@ -74,6 +74,16 @@ public final class NimbusTokenVerifier implements TokenVerifier {
         }
     }
 
+    @Override
+    public UUID verifyActivation(String token) {
+        JWTClaimsSet claims = process(TokenType.ACTIVATION, token);
+        try {
+            return UUID.fromString(claims.getStringClaim("sid"));
+        } catch (IllegalArgumentException | ParseException e) {
+            throw reject(TokenType.ACTIVATION, "malformed claims");
+        }
+    }
+
     private JWTClaimsSet process(TokenType type, String token) {
         if (token == null || token.isBlank()) {
             throw reject(type, "empty token");

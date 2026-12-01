@@ -1,6 +1,8 @@
 package org.libraryexpress.infrastructure.api.routing;
 
 import java.util.UUID;
+import org.libraryexpress.application.auth.RequestMetadata;
+import org.libraryexpress.application.auth.RequestMetadataContext;
 import org.libraryexpress.infrastructure.config.logging.LogTrace;
 
 public class LogTraceFilter implements HttpFilter {
@@ -17,9 +19,11 @@ public class LogTraceFilter implements HttpFilter {
 
         try {
             LogTrace.start(resolvedId);
+            RequestMetadataContext.set(new RequestMetadata(resolvedId, request.getHeader("X-Real-IP")));
             response.setHeader(TRACE_HEADER, resolvedId);
             next.handle(request, response);
         } finally {
+            RequestMetadataContext.clear();
             LogTrace.clear();
         }
     }

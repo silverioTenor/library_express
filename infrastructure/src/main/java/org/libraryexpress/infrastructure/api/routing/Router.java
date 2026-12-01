@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.libraryexpress.application.auth.AuthContext;
 import org.libraryexpress.infrastructure.api.contract.ErrorResponse;
 import org.libraryexpress.infrastructure.api.enums.HttpStatusCode;
 import org.libraryexpress.infrastructure.api.enums.HttpVerb;
@@ -25,12 +26,28 @@ public final class Router implements HttpHandler {
     public Router() {}
 
     public void register(HttpVerb method, String path, CustomHttpHandler handler, Guard... guards) {
+        if (guards.length == 0) {
+            throw new IllegalArgumentException("A route must have guards or be explicitly registered as public.");
+        }
+        registerRoute(method, path, handler, false, guards);
+    }
+
+    public void registerPublic(HttpVerb method, String path, CustomHttpHandler handler) {
+        registerRoute(method, path, handler, true);
+    }
+
+    public boolean hasCompleteSecurityPolicy() {
+        return routes.stream().allMatch(entry -> entry.isPublic() || entry.isGuarded());
+    }
+
+    private void registerRoute(
+            HttpVerb method, String path, CustomHttpHandler handler, boolean isPublic, Guard... guards) {
         List<String> parameterNames = getParameterNames(path);
         Pattern pattern = getRoutesMatchPatter(path);
 
         CustomHttpHandler fullHandler = processHandlers(handler, guards);
 
-        routes.add(new RouteEntry(method.getVerb(), pattern, parameterNames, fullHandler));
+        routes.add(new RouteEntry(method.getVerb(), pattern, parameterNames, fullHandler, isPublic, guards.length > 0));
     }
 
     @Override
@@ -61,10 +78,15 @@ public final class Router implements HttpHandler {
         List<Guard> chain = List.of(guards);
 
         CustomHttpHandler guarded = (request, response) -> {
-            for (Guard guard : chain) {
-                guard.check(request);
+            AuthContext.clear();
+            try {
+                for (Guard guard : chain) {
+                    guard.check(request);
+                }
+                handler.handle(request, response);
+            } finally {
+                AuthContext.clear();
             }
-            handler.handle(request, response);
         };
 
         CustomHttpHandler globalExceptionHandler = new GlobalExceptionHandler(guarded);
@@ -123,7 +145,13 @@ public final class Router implements HttpHandler {
         }
     }
 
-    private record RouteEntry(String method, Pattern pattern, List<String> parameterNames, CustomHttpHandler handler) {}
+    private record RouteEntry(
+            String method,
+            Pattern pattern,
+            List<String> parameterNames,
+            CustomHttpHandler handler,
+            boolean isPublic,
+            boolean isGuarded) {}
 
     /** Java 21 Sealed Interface governing strict polymorphic state match tokens. */
     private sealed interface RouteMatch permits RouteMatch.Found, RouteMatch.NotFound {

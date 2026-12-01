@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.libraryexpress.infrastructure.UnitTest;
 import org.libraryexpress.infrastructure.api.controller.AuthController;
 import org.libraryexpress.infrastructure.api.controller.JwksController;
+import org.libraryexpress.infrastructure.api.guard.AuthenticationGuard;
 import org.libraryexpress.infrastructure.api.routing.CustomHttpHandler;
 import org.libraryexpress.infrastructure.api.routing.Router;
 
@@ -24,9 +25,10 @@ class AuthRouteModuleUnitTest {
     void shouldRegisterJwksRoute() {
         Router router = mock(Router.class);
 
-        new AuthRouteModule(mock(AuthController.class), mock(JwksController.class)).register(router);
+        new AuthRouteModule(mock(AuthController.class), mock(JwksController.class), mock(AuthenticationGuard.class))
+                .register(router);
 
-        verify(router).register(eq(GET), eq("/.well-known/jwks.json"), any(CustomHttpHandler.class));
+        verify(router).registerPublic(eq(GET), eq("/.well-known/jwks.json"), any(CustomHttpHandler.class));
     }
 
     @Test
@@ -34,9 +36,13 @@ class AuthRouteModuleUnitTest {
     void shouldRegisterAuthRoutes() {
         Router router = mock(Router.class);
 
-        new AuthRouteModule(mock(AuthController.class), mock(JwksController.class)).register(router);
+        new AuthRouteModule(mock(AuthController.class), mock(JwksController.class), mock(AuthenticationGuard.class))
+                .register(router);
 
-        verify(router).register(eq(POST), eq("/auth/login"), any(CustomHttpHandler.class));
-        verify(router).register(eq(GET), eq("/.well-known/jwks.json"), any(CustomHttpHandler.class));
+        verify(router).registerPublic(eq(POST), eq("/auth/login"), any(CustomHttpHandler.class));
+        verify(router).registerPublic(eq(POST), eq("/auth/activate"), any(CustomHttpHandler.class));
+        verify(router).registerPublic(eq(POST), eq("/auth/refresh"), any(CustomHttpHandler.class));
+        verify(router).registerPublic(eq(GET), eq("/.well-known/jwks.json"), any(CustomHttpHandler.class));
+        verify(router).register(eq(POST), eq("/auth/logout"), any(CustomHttpHandler.class), any());
     }
 }

@@ -53,6 +53,19 @@ public final class NimbusTokenIssuer implements TokenIssuer {
         return new IssuedToken(sign(TokenType.REFRESH, claims), expiresAt);
     }
 
+    @Override
+    public IssuedToken issueActivation(Session session) {
+        Instant now = clock.instant();
+        Instant expiresAt = session.getExpiresAt();
+        if (!expiresAt.isAfter(now)) {
+            throw new IllegalStateException("Cannot issue a token for a session that has already expired.");
+        }
+        JWTClaimsSet claims =
+                baseClaims(TokenType.ACTIVATION, session, now, expiresAt).build();
+
+        return new IssuedToken(sign(TokenType.ACTIVATION, claims), expiresAt);
+    }
+
     private JWTClaimsSet.Builder baseClaims(TokenType type, Session session) {
         Instant now = clock.instant();
         Instant expiresAt = min(now.plus(type.ttl(settings)), session.getExpiresAt());

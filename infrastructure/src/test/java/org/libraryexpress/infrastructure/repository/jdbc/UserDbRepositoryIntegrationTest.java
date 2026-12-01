@@ -9,14 +9,22 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.libraryexpress.domain.core.valueobject.Email;
 import org.libraryexpress.domain.identity.entity.Identity;
 import org.libraryexpress.domain.identity.enums.IdentityStatus;
+import org.libraryexpress.domain.identity.valueobject.FailedLoginResult;
 import org.libraryexpress.domain.identity.valueobject.PasswordHash;
 import org.libraryexpress.domain.identity.valueobject.PlainPassword;
 import org.libraryexpress.domain.user.entity.User;
@@ -202,11 +210,147 @@ class UserDbRepositoryIntegrationTest extends PostgresTestContainerConfig {
         assertFalse(userExists(second.getId()));
     }
 
+    @Test
+    @DisplayName("Should activate a pending identity and update its password hash")
+    void shouldActivateIdentity_whenPendingIdentityIsUpdated() {
+        UUID creatorId = insertCreator();
+        User user = User.create("Pending operator", Role.OPERATOR, Identity.createPending(uniqueEmail()), creatorId);
+        persist(user);
+        PasswordHash newPassword = PasswordHash.of("$argon2id$v=19$m=65536,t=3,p=1$c2FsdA$aGFzaA");
+
+        assertTrue(userRepository.activate(user.getIdentity().getId(), newPassword));
+
+        User activated = userRepository.getById(user.getId()).orElseThrow();
+        assertEquals(IdentityStatus.ACTIVE, activated.getIdentity().getStatus());
+        assertEquals(
+                newPassword.value(),
+                activated.getIdentity().getPasswordHash().orElseThrow().value());
+    }
+
+    @Test
+    @DisplayName("Should not activate a blocked identity")
+    void shouldKeepBlockedIdentity_whenActivationIsAttempted() {
+        UUID creatorId = insertCreator();
+        PasswordHash passwordHash = PasswordHash.of("$argon2id$v=19$m=65536,t=3,p=1$c2FsdA$aGFzaA");
+        Identity blocked = Identity.restore(
+                UUID.randomUUID(), uniqueEmail(), passwordHash.value(), IdentityStatus.BLOCKED, 5, null);
+        User user = User.create("Blocked operator", Role.OPERATOR, blocked, creatorId);
+        persist(user);
+
+        assertFalse(userRepository.activate(blocked.getId(), passwordHash));
+        assertEquals(
+                IdentityStatus.BLOCKED,
+                userRepository.getById(user.getId()).orElseThrow().getIdentity().getStatus());
+    }
+
+    @Test
+    @DisplayName("Should lock on the fourth failure and block on the first failure after the lock expires")
+    void shouldApplyLockoutSchedule_whenFailuresReachThresholds() {
+        User user = createActiveOperator();
+        Instant now = Instant.parse("2026-11-28T12:00:00Z");
+
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            FailedLoginResult result = userRepository
+                    .recordFailedLogin(user.getIdentity().getId(), now)
+                    .orElseThrow();
+            assertEquals(attempt, result.failedAttempts());
+            assertEquals(IdentityStatus.ACTIVE, result.status());
+        }
+
+        FailedLoginResult locked = userRepository
+                .recordFailedLogin(user.getIdentity().getId(), now)
+                .orElseThrow();
+        assertEquals(4, locked.failedAttempts());
+        assertEquals(now.plus(Duration.ofMinutes(30)), locked.lockedUntil());
+
+        assertTrue(userRepository
+                .recordFailedLogin(user.getIdentity().getId(), now)
+                .isEmpty());
+
+        FailedLoginResult blocked = userRepository
+                .recordFailedLogin(
+                        user.getIdentity().getId(), locked.lockedUntil().plusSeconds(1))
+                .orElseThrow();
+        assertEquals(5, blocked.failedAttempts());
+        assertEquals(IdentityStatus.BLOCKED, blocked.status());
+    }
+
+    @Test
+    @DisplayName("Should never skip the lockout threshold when failures arrive concurrently")
+    void shouldApplyLockoutAtomically_whenSeveralFailuresRace() throws Exception {
+        User user = createActiveOperator();
+        Instant now = Instant.parse("2026-11-28T12:00:00Z");
+        int attempts = 10;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(attempts);
+        List<Future<Boolean>> results = new ArrayList<>();
+
+        try {
+            for (int attempt = 0; attempt < attempts; attempt++) {
+                results.add(executor.submit(() -> {
+                    start.await();
+                    return userRepository
+                            .recordFailedLogin(user.getIdentity().getId(), now)
+                            .isPresent();
+                }));
+            }
+            start.countDown();
+
+            int recordedFailures = 0;
+            for (Future<Boolean> result : results) {
+                if (result.get()) {
+                    recordedFailures++;
+                }
+            }
+
+            assertEquals(4, recordedFailures);
+            assertEquals(
+                    4,
+                    userRepository
+                            .getById(user.getId())
+                            .orElseThrow()
+                            .getIdentity()
+                            .getFailedAttempts());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("Should reset lockout counters when a blocked identity is unlocked")
+    void shouldUnlockIdentity_whenItIsBlocked() {
+        UUID creatorId = insertCreator();
+        PasswordHash originalPassword = PasswordHash.of("$argon2id$v=19$m=65536,t=3,p=1$c2FsdA$aGFzaA");
+        Identity blocked = Identity.restore(
+                UUID.randomUUID(), uniqueEmail(), originalPassword.value(), IdentityStatus.BLOCKED, 5, null);
+        User user = User.create("Blocked operator", Role.OPERATOR, blocked, creatorId);
+        persist(user);
+
+        assertTrue(userRepository.unlock(blocked.getId()));
+
+        Identity unlocked = userRepository.getById(user.getId()).orElseThrow().getIdentity();
+        assertEquals(IdentityStatus.ACTIVE, unlocked.getStatus());
+        assertEquals(0, unlocked.getFailedAttempts());
+        assertTrue(unlocked.getLockedUntil().isEmpty());
+        assertEquals(
+                originalPassword.value(),
+                unlocked.getPasswordHash().orElseThrow().value());
+    }
+
     private void persist(User user) {
         transactionManager.execute(() -> {
             userRepository.create(user);
             return null;
         });
+    }
+
+    private User createActiveOperator() {
+        UUID creatorId = insertCreator();
+        PasswordHash passwordHash = PasswordHash.of("$argon2id$v=19$m=65536,t=3,p=1$c2FsdA$aGFzaA");
+        User user = User.create(
+                "Active operator", Role.OPERATOR, Identity.createActive(uniqueEmail(), passwordHash), creatorId);
+        persist(user);
+        return user;
     }
 
     private UUID insertCreator() {

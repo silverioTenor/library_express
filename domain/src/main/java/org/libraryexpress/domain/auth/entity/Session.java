@@ -1,5 +1,6 @@
 package org.libraryexpress.domain.auth.entity;
 
+import static org.libraryexpress.domain.auth.enums.SessionType.ACTIVATION;
 import static org.libraryexpress.domain.auth.enums.SessionType.AUTH;
 
 import java.time.Clock;
@@ -15,6 +16,7 @@ import org.libraryexpress.domain.core.exception.InvalidArgumentException;
 public final class Session {
 
     private static final Duration AUTH_LIFETIME = Duration.ofHours(12);
+    private static final Duration ACTIVATION_LIFETIME = Duration.ofHours(12);
 
     private final UUID id;
     private final UUID identityId;
@@ -36,9 +38,24 @@ public final class Session {
     }
 
     public static Session create(UUID identityId, Clock clock) {
+        return create(identityId, AUTH, AUTH_LIFETIME, clock);
+    }
+
+    public static Session createActivation(UUID identityId, Clock clock) {
+        return createActivation(identityId, clock, ACTIVATION_LIFETIME);
+    }
+
+    public static Session createActivation(UUID identityId, Clock clock, Duration lifetime) {
+        if (lifetime == null || lifetime.isZero() || lifetime.isNegative()) {
+            throw new InvalidArgumentException("Activation session lifetime must be positive.");
+        }
+        return create(identityId, ACTIVATION, lifetime, clock);
+    }
+
+    private static Session create(UUID identityId, SessionType type, Duration lifetime, Clock clock) {
         Instant createdAt = Instant.now(clock);
-        Instant expiresAt = createdAt.plus(AUTH_LIFETIME);
-        return new Session(UUID.randomUUID(), identityId, AUTH, createdAt, expiresAt, null);
+        Instant expiresAt = createdAt.plus(lifetime);
+        return new Session(UUID.randomUUID(), identityId, type, createdAt, expiresAt, null);
     }
 
     public static Session restore(
